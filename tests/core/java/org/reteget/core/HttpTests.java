@@ -143,6 +143,15 @@ public final class HttpTests {
         check("Digest MD5-sess", s.contains("response=\"" + md5Hex(ha1 + ":n:00000001:c:auth:" + md5Hex("GET:/f")) + "\""));
         String quoted = HttpAuth.digest(old, new HttpAuth.Credentials("a\"b", "p"), "GET", "/f", "c", 1);
         check("Digest escapes a quote in the user name", quoted.startsWith("Digest username=\"a\\\"b\""));
+        // RFC 7616 3.4.4: a user name that a quoted-string cannot carry goes as username* (RFC 8187).
+        String user = "J\u00e4s\u00f8n Doe";
+        String star = HttpAuth.digest(old, new HttpAuth.Credentials(user, "p"), "GET", "/f", "c", 1);
+        checkEq("Digest username* for a non-ASCII user name", "Digest username*=UTF-8''J%C3%A4s%C3%B8n%20Doe, realm=\"r\"",
+                star.substring(0, star.indexOf(", uri=")));
+        check("Digest username*: no plain username", !star.contains("username="));
+        check("Digest username*: HA1 over the UTF-8 name",
+                star.contains("response=\"" + md5Hex(md5Hex(user + ":r:p") + ":n:" + md5Hex("GET:/f")) + "\""));
+        check("Digest keeps username= for an ASCII name", noQop.startsWith("Digest username=\"u\", "));
     }
 
     private static void testChallengeParsing() {

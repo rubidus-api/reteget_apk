@@ -301,7 +301,10 @@ public final class HttpAuth {
                 : h(hashName, ha1 + ":" + nonce + ":" + ha2);
 
         StringBuilder sb = new StringBuilder("Digest ");
-        sb.append("username=").append(quote(c.user));
+        // RFC 7616 3.4.4: a name outside printable ASCII goes as username* (RFC 8187, UTF-8); HA1 above
+        // already hashes the UTF-8 bytes, as charset=UTF-8 asks.
+        if (plainAscii(c.user)) sb.append("username=").append(quote(c.user));
+        else sb.append("username*=UTF-8''").append(extValue(c.user));
         sb.append(", realm=").append(quote(realm));
         sb.append(", uri=").append(quote(uri));
         if (ch.param("algorithm") != null) sb.append(", algorithm=").append(ch.param("algorithm").trim());
@@ -313,6 +316,35 @@ public final class HttpAuth {
         }
         sb.append(", response=").append(quote(response));
         if (ch.param("opaque") != null) sb.append(", opaque=").append(quote(ch.param("opaque")));
+        return sb.toString();
+    }
+
+    private static boolean plainAscii(String v) {
+        for (int i = 0; i < v.length(); i++) {
+            char ch = v.charAt(i);
+            if (ch < 0x20 || ch > 0x7e) return false;
+        }
+        return true;
+    }
+
+    /** RFC 8187 value-chars: attr-char as is, every other UTF-8 byte as %XX. */
+    static String extValue(String v) {
+        byte[] b;
+        try {
+            b = v.getBytes("UTF-8");
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) {
+            int ch = x & 0xff;
+            if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
+                    || "!#$&+-.^_`|~".indexOf(ch) >= 0) {
+                sb.append((char) ch);
+            } else {
+                sb.append('%').append("0123456789ABCDEF".charAt(ch >> 4)).append("0123456789ABCDEF".charAt(ch & 15));
+            }
+        }
         return sb.toString();
     }
 
