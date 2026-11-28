@@ -20,7 +20,7 @@
 
 ## Your old phone still works. The web moved on.
 
-Android 2.3 has no TLS 1.2, Android 4.x keeps it switched off, and the root certificates inside these phones expired years ago. GitHub refuses them, the stock browser chokes on modern pages, and the app stores have left. **ReteGet carries its own way in.**
+Phones on Android 2.3 and 4.x can no longer reach much of today's web. Their root certificates expired years ago, and their browsers, Chrome included, no longer get updates. Most sites refuse them, GitHub above all, and so do Google Play and even third-party stores such as F-Droid. **ReteGet carries its own way in.** It downloads files over the internet again on these phones. It can also recognise a download address pattern, then find the newest package on GitHub or elsewhere, fetch it and install it.
 
 ## Why ReteGet
 
