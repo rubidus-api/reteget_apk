@@ -47,6 +47,13 @@ import org.reteget.core.tls.TlsConnection;
 public class DownloadEngine {
 
     private static final int MAX_REDIRECTS = 7;
+    /**
+     * Limits on a response head: bytes per line (status, header or chunk-size line), header lines, and
+     * bytes of all header lines together. github.com sends a 4 KB Content-Security-Policy line (2026).
+     */
+    static final int MAX_LINE = 32 * 1024;
+    static final int MAX_HEADER_LINES = 200;
+    static final int MAX_HEAD = 128 * 1024;
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 30000;
     private static final Pattern FILENAME_PATTERN =
@@ -646,7 +653,10 @@ public class DownloadEngine {
                 Map<String, String> headers = new HashMap<String, String>();
                 List<String> challenges = new ArrayList<String>();
                 String headerLine;
+                int headerLines = 0;
+                long headBytes = 0;
                 while ((headerLine = readLine(in)) != null && !headerLine.isEmpty()) {
+                    checkHead(++headerLines, headBytes += headerLine.length());
                     int colon = headerLine.indexOf(':');
                     if (colon > 0) {
                         String key = headerLine.substring(0, colon).trim().toLowerCase(Locale.US);
@@ -934,7 +944,10 @@ public class DownloadEngine {
                 Map<String, String> headers = new HashMap<String, String>();
                 List<String> challenges = new ArrayList<String>();
                 String headerLine;
+                int headerLines = 0;
+                long headBytes = 0;
                 while ((headerLine = readLine(in)) != null && !headerLine.isEmpty()) {
+                    checkHead(++headerLines, headBytes += headerLine.length());
                     int colon = headerLine.indexOf(':');
                     if (colon > 0) {
                         String key = headerLine.substring(0, colon).trim().toLowerCase(Locale.US);
@@ -1276,6 +1289,7 @@ public class DownloadEngine {
             } catch (NumberFormatException e) {
                 throw new IOException("Invalid chunk size: " + chunkHeader);
             }
+            if (chunkSize < 0) throw new IOException("Invalid chunk size: " + chunkHeader);
             if (chunkSize == 0) {
                 readLine(in); // trailing empty line
                 return;
@@ -1307,12 +1321,26 @@ public class DownloadEngine {
         return false;
     }
 
+    private static void checkHead(int lines, long bytes) throws IOException {
+        if (lines > MAX_HEADER_LINES) {
+            throw new IOException("Too many HTTP header lines (limit: " + MAX_HEADER_LINES + ")");
+        }
+        if (bytes > MAX_HEAD) throw new IOException("HTTP headers larger than " + MAX_HEAD / 1024 + " KB");
+    }
+
+    /**
+     * One line of a response head or a chunk-size line. A line longer than {@link #MAX_LINE} bytes is
+     * refused: a server (or whoever sits in the path) cannot make the phone buffer without end.
+     */
     private static String readLine(InputStream in) throws IOException {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         int b;
         while ((b = in.read()) != -1) {
             if (b == '\r') continue;
             if (b == '\n') return bos.toString("US-ASCII");
+            if (bos.size() >= MAX_LINE) {
+                throw new IOException("HTTP header line longer than " + MAX_LINE / 1024 + " KB");
+            }
             bos.write(b);
         }
         if (bos.size() == 0) return null;

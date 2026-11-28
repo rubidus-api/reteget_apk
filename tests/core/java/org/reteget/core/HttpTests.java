@@ -58,6 +58,7 @@ public final class HttpTests {
             testCredentialsStayWithOrigin(p, ownSocket);
             testHttpsToHttpRedirect(p, ownSocket);
         }
+        testResponseLimits();
         testQueueRedirectAnswer();
         testQueueResumeRecords();
         testSettingsExportDropsPasswords();
@@ -898,6 +899,88 @@ public final class HttpTests {
         } finally {
             if (plain != null) plain.close();
             if (secure != null) secure.close();
+        }
+    }
+
+    /** The own HTTP client's limits on what a server may send before the body (status, headers, chunk lines). */
+    private static void testResponseLimits() {
+        String p = "[own socket] ";
+        StringBuilder big = new StringBuilder();
+        for (int i = 0; i < 40000; i++) big.append('a');
+        final String longLine = big.toString();
+        final String nearLimit = longLine.substring(0, 12000);
+        limitCase(p + "a 40 KB header line is refused", "header line", new Handler() {
+            public void handle(int n, Request r, OutputStream out, Server sv) throws IOException {
+                respond(out, "200 OK", new String[] { "X-Long: " + longLine, "Content-Length: 3" }, "abc".getBytes("US-ASCII"), 0, 3);
+            }
+        });
+        limitCase(p + "a 40 KB status line is refused", "header line", new Handler() {
+            public void handle(int n, Request r, OutputStream out, Server sv) throws IOException {
+                respond(out, "200 " + longLine, new String[] { "Content-Length: 3" }, "abc".getBytes("US-ASCII"), 0, 3);
+            }
+        });
+        final String[] many = new String[301];
+        for (int i = 0; i < 300; i++) many[i] = "X-H" + i + ": v";
+        many[300] = "Content-Length: 3";
+        limitCase(p + "300 header lines are refused", "header lines", new Handler() {
+            public void handle(int n, Request r, OutputStream out, Server sv) throws IOException {
+                respond(out, "200 OK", many, "abc".getBytes("US-ASCII"), 0, 3);
+            }
+        });
+        final String kb = longLine.substring(0, 1000);
+        final String[] wide = new String[151];
+        for (int i = 0; i < 150; i++) wide[i] = "X-W" + i + ": " + kb;
+        wide[150] = "Content-Length: 3";
+        limitCase(p + "150 KB of headers are refused", "larger than 128 KB", new Handler() {
+            public void handle(int n, Request r, OutputStream out, Server sv) throws IOException {
+                respond(out, "200 OK", wide, "abc".getBytes("US-ASCII"), 0, 3);
+            }
+        });
+        limitCase(p + "a 40 KB chunk-size line is refused", "line", new Handler() {
+            public void handle(int n, Request r, OutputStream out, Server sv) throws IOException {
+                respond(out, "200 OK", new String[] { "Transfer-Encoding: chunked" }, null, 0, 0);
+                out.write(("3;" + longLine + "\r\nabc\r\n0\r\n\r\n").getBytes("US-ASCII"));
+            }
+        });
+        limitCase(p + "a negative chunk size is refused", "chunk size", new Handler() {
+            public void handle(int n, Request r, OutputStream out, Server sv) throws IOException {
+                respond(out, "200 OK", new String[] { "Transfer-Encoding: chunked" }, null, 0, 0);
+                out.write("-3\r\nabc\r\n0\r\n\r\n".getBytes("US-ASCII"));
+            }
+        });
+        // Below the limits a long but legitimate header (a big cookie) still downloads.
+        Server s = null;
+        try {
+            s = new Server(new Handler() {
+                public void handle(int n, Request r, OutputStream out, Server sv) throws IOException {
+                    respond(out, "200 OK", new String[] { "Set-Cookie: c=" + nearLimit, "Content-Length: 3" }, "abc".getBytes("US-ASCII"), 0, 3);
+                }
+            });
+            File dir = tempDir();
+            Recorder rec = new Recorder();
+            engine().execute(s.url("/f.txt"), dir, false, false, true, null, rec);
+            check(p + "a 12 KB header (three times github.com's longest) still downloads: " + rec.error, rec.completed != null && rec.error == null);
+        } catch (Exception e) {
+            check(p + "a 12 KB header: " + e, false);
+        } finally {
+            if (s != null) s.close();
+        }
+    }
+
+    private static void limitCase(String name, String word, Handler h) {
+        Server s = null;
+        try {
+            s = new Server(h);
+            File dir = tempDir();
+            Recorder rec = new Recorder();
+            engine().execute(s.url("/f.txt"), dir, false, false, true, null, rec);
+            String msg = rec.error == null ? null : rec.error.getMessage();
+            check(name + ": " + msg, rec.completed == null && msg != null && msg.contains(word));
+            check(name + ": no file left", noPartLeft(dir) && !new File(dir, "f.txt").exists());
+        } catch (Exception e) {
+            check(name + ": " + e, false);
+        } finally {
+            if (s != null) s.close();
         }
     }
 
