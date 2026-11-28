@@ -1,0 +1,1 @@
+Safer: the built-in HTTP client refuses a response head that is too large (a line over 32 KB, more than 200 header lines or 128 KB of headers) and a negative chunk size, so a server cannot make the phone buffer without end. Better: Digest logins with a user name outside ASCII are sent as username* (RFC 7616).
