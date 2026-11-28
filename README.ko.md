@@ -2,7 +2,7 @@
 
 # ReteGet
 
-**오래된 안드로이드 폰에 파일과 APK를, 웹에서 바로.** ReteGet은 진저브레드 폰을 오늘의 HTTPS로 다시 데려옵니다. PC도, ADB도, 앱 마켓도 필요 없습니다.
+**오래된 안드로이드 기기를 위한 간단한 HTTPS 파일 다운로더.** 오래된 안드로이드 스마트폰에서도 HTTPS로 파일을 받을 수 있습니다. 더불어 편리한 APK 설치를 위한 기능을 함께 제공합니다. 최신 릴리즈를 찾아 받고, 확인하고, 설치 화면으로 넘겨 줍니다. PC도, ADB도, 앱 마켓도 필요 없습니다.
 
 [제품 홈페이지](https://rubidus-api.github.io/reteget_apk/ko.html) · [사용 설명서](https://rubidus-api.github.io/reteget_apk/ko/) · [PDF](https://rubidus-api.github.io/reteget_apk/manual/reteget-manual-ko.pdf) · [F-Droid](https://f-droid.org/packages/com.reteget/)
 

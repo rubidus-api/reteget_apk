@@ -2,7 +2,7 @@
 
 # ReteGet
 
-**Files and APKs for old Android phones, straight from the web.** ReteGet brings a Gingerbread phone back onto today's HTTPS: no computer, no ADB, no app store.
+**A simple HTTPS file downloader for older Android devices.** Download files over HTTPS even on old Android phones, from Android 2.3 on, and install APKs the easy way: ReteGet finds the newest release, checks it, and hands it to the installer. No computer, no ADB, no app store.
 
 [Homepage](https://rubidus-api.github.io/reteget_apk/) · [User manual](https://rubidus-api.github.io/reteget_apk/en/) · [PDF](https://rubidus-api.github.io/reteget_apk/manual/reteget-manual-en.pdf) · [F-Droid](https://f-droid.org/packages/com.reteget/)
 
