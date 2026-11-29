@@ -1723,6 +1723,16 @@ public class MainActivity extends Activity {
         btnQueueClear.setVisibility(anyFinished ? View.VISIBLE : View.GONE);
         updateQueueSelectionButton();
         btnCancel.setEnabled(sQueue.isBusy());
+        keepScreenOn(sQueue.hasActive());
+    }
+
+    /**
+     * Keeps the screen from timing out while the queue works, as long as this window is shown (no
+     * permission needed). renderQueue runs on every state change, so it also takes the flag away.
+     */
+    private void keepScreenOn(boolean on) {
+        int flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        if (on) getWindow().addFlags(flag); else getWindow().clearFlags(flag);
     }
 
     private static final class QueueRow {

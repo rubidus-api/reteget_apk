@@ -1,0 +1,1 @@
+Better: the screen no longer times out while ReteGet is open and the queue is downloading, so a sleeping phone does not break a download. It turns off as usual once the queue is done. No new permission.

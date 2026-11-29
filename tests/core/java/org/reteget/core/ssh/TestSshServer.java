@@ -898,6 +898,15 @@ public final class TestSshServer implements Runnable {
                     fileBytesSinceRekey += n;
                     if (cutAfterFileBytes >= 0 && number == 1 && fileBytesSent > cutAfterFileBytes) {
                         flush();
+                        // Closing with the client's pipelined READs unread sends a reset, which discards
+                        // file bytes it has not read yet: end the stream and read the rest first.
+                        socket.shutdownOutput();
+                        socket.setSoTimeout(5000);
+                        byte[] rest = new byte[8192];
+                        try {
+                            while (socket.getInputStream().read(rest) >= 0) { }
+                        } catch (IOException ignored) {
+                        }
                         socket.close();
                         throw new EOFException();
                     }

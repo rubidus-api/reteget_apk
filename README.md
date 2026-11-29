@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **ReteGet v0.6.1** — [Pages](https://rubidus-api.github.io/reteget_apk/) — [APK(Android 2.3+)](https://github.com/rubidus-api/reteget_apk/releases/download/v0.6.1/reteget-0.6.1.apk)
+[한국어](README.ko.md) | **English** — **ReteGet v0.6.2** — [Pages](https://rubidus-api.github.io/reteget_apk/) — [APK(Android 2.3+)](https://github.com/rubidus-api/reteget_apk/releases/download/v0.6.2/reteget-0.6.2.apk)
 
 # ReteGet
 

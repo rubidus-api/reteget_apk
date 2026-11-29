@@ -59,6 +59,7 @@ public final class HttpTests {
             testHttpsToHttpRedirect(p, ownSocket);
         }
         testResponseLimits();
+        testQueueHasActive();
         testQueueRedirectAnswer();
         testQueueResumeRecords();
         testSettingsExportDropsPasswords();
@@ -990,6 +991,51 @@ public final class HttpTests {
             check(name + ": " + e, false);
         } finally {
             if (s != null) s.close();
+        }
+    }
+
+    /** hasActive decides whether the app keeps the screen on, so every way to end must clear it. */
+    private static void testQueueHasActive() {
+        try {
+            final List<DownloadEngine.Listener> runs = new ArrayList<DownloadEngine.Listener>();
+            DownloadQueue q = new DownloadQueue(new DownloadQueue.Store() {
+                public String load() { return null; }
+                public void save(String data) {}
+            }, new DownloadQueue.EngineFactory() {
+                public DownloadQueue.Engine create() {
+                    return new DownloadQueue.Engine() {
+                        DownloadEngine.Listener l;
+                        public void start(DownloadTask t, DownloadEngine.Listener listener) { l = listener; runs.add(l); }
+                        public void cancel() { l.onCancel(); }
+                        public String tlsSummary() { return null; }
+                    };
+                }
+            });
+            check("queue active: empty queue is not", !q.hasActive());
+            final DownloadQueue queue = q;
+            final List<Boolean> seen = new ArrayList<Boolean>();
+            q.setListener(new DownloadQueue.Listener() {
+                public void onTaskChanged(DownloadTask t) { seen.add(queue.hasActive()); }
+                public void onTaskCompleted(DownloadTask t) {}
+            });
+            DownloadTask a = q.enqueue("http://h/a", tempDir(), false, false, "");
+            DownloadTask b = q.enqueue("http://h/b", tempDir(), false, false, "");
+            check("queue active: running", q.hasActive());
+            seen.clear();
+            runs.get(0).onComplete(new File(tempDir(), "a"));
+            check("queue active: stays on between two entries", seen.size() > 0 && !seen.contains(false) && q.hasActive());
+            runs.get(1).onError(new IOException("x"));
+            check("queue active: off after the last one failed, and the listener saw it",
+                    !q.hasActive() && !seen.get(seen.size() - 1));
+            q.retry(b.id);
+            check("queue active: on again after retry", q.hasActive());
+            q.cancel(b.id);
+            check("queue active: off after cancel", !q.hasActive() && !seen.get(seen.size() - 1));
+            q.retry(b.id);
+            q.remove(b.id);
+            check("queue active: off after removing the running entry", !q.hasActive() && !seen.get(seen.size() - 1));
+        } catch (Exception e) {
+            check("queue active: " + e, false);
         }
     }
 

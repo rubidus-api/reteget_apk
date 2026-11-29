@@ -257,6 +257,14 @@ public final class DownloadQueue {
         return running != null;
     }
 
+    /** True while any entry is running or waiting its turn (also between two entries, unlike {@link #isBusy}). */
+    public synchronized boolean hasActive() {
+        for (DownloadTask t : tasks) {
+            if (t.isActive()) return true;
+        }
+        return false;
+    }
+
     // ------------------------------------------------------------------ internals
 
     private DownloadTask find(long id) {

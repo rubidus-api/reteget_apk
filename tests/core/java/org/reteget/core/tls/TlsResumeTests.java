@@ -27,6 +27,11 @@ public final class TlsResumeTests {
         final List<String> seen = java.util.Collections.synchronizedList(new ArrayList<String>());
 
         Server(File keystore, String protocol) throws Exception {
+            this(keystore, protocol, false, false);
+        }
+
+        /** Client authentication is set before accept() starts: the JDK copies the settings there. */
+        Server(File keystore, String protocol, boolean wantCert, boolean needCert) throws Exception {
             KeyManagerFactory kmf = KeyManagerFactory.getInstance("SunX509");
             kmf.init(TlsTests.load(keystore), "changeit".toCharArray());
             SSLContext ctx = SSLContext.getInstance("TLS");
@@ -34,6 +39,8 @@ public final class TlsResumeTests {
             ss = (SSLServerSocket) ctx.getServerSocketFactory().createServerSocket(0, 5,
                     java.net.InetAddress.getByName("127.0.0.1"));
             ss.setEnabledProtocols(new String[] { protocol });
+            if (wantCert) ss.setWantClientAuth(true);
+            if (needCert) ss.setNeedClientAuth(true);
             Thread t = new Thread(this);
             t.setDaemon(true);
             t.start();
@@ -205,9 +212,8 @@ public final class TlsResumeTests {
             }
 
             // A server that asks for a client certificate (vsftpd does by default) is told "none".
-            Server w = new Server(ec, tls13 ? "TLSv1.3" : "TLSv1.2");
+            Server w = new Server(ec, tls13 ? "TLSv1.3" : "TLSv1.2", true, false);
             try {
-                w.ss.setWantClientAuth(true);
                 TlsConnection c1 = open(w, tls13, policy, null, true);
                 String a = talk(c1, "cert?");
                 TlsTests.check(name + ": an optional client certificate request is answered with none", a.endsWith(" cert?"));
@@ -220,9 +226,8 @@ public final class TlsResumeTests {
             } finally {
                 w.close();
             }
-            Server need = new Server(ec, tls13 ? "TLSv1.3" : "TLSv1.2");
+            Server need = new Server(ec, tls13 ? "TLSv1.3" : "TLSv1.2", false, true);
             try {
-                need.ss.setNeedClientAuth(true);
                 boolean refused = false;
                 try {
                     TlsConnection c = open(need, tls13, policy, null, false);

@@ -94,7 +94,7 @@ public final class FtpEngineTests {
 
     private static int count(TestFtpServer s, String prefix) {
         int n = 0;
-        for (String l : s.log) if (l.startsWith(prefix)) n++;
+        for (String l : s.log.toArray(new String[0])) if (l.startsWith(prefix)) n++;
         return n;
     }
 
