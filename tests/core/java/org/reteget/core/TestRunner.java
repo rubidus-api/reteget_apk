@@ -615,6 +615,23 @@ public class TestRunner {
                     alpha(icon, 0, 0) == 0 && alpha(icon, icon.getWidth() - 1, icon.getHeight() - 1) == 0
                             && alpha(icon, icon.getWidth() / 2, 4) == 255);
 
+            // D031: the plate is the Rubra red #9b1b30, declared for the adaptive icon and drawn
+            // in the PNGs; both places must agree.
+            String colors = new String(java.nio.file.Files.readAllBytes(
+                    new File("src/android/res/values/colors.xml").toPath()), "UTF-8");
+            assertTrue("icon: ic_launcher_background is #FF9B1B30",
+                    colors.contains("name=\"ic_launcher_background\">#FF9B1B30<"));
+            String[] plates = { "src/android/res/drawable-xxxhdpi/ic_launcher.png",
+                    "src/android/res/drawable-mdpi/ic_launcher.png",
+                    "fastlane/metadata/android/en-US/images/icon.png" };
+            for (String p : plates) {
+                java.awt.image.BufferedImage im = javax.imageio.ImageIO.read(new File(p));
+                int rgb = im.getRGB(im.getWidth() / 2, (int) (im.getHeight() * 0.06));
+                int r = (rgb >> 16) & 0xff, g = (rgb >> 8) & 0xff, b = rgb & 0xff;
+                assertTrue("icon: plate of " + p + " is #9b1b30 (" + Integer.toHexString(rgb) + ")",
+                        Math.abs(r - 0x9b) <= 2 && Math.abs(g - 0x1b) <= 2 && Math.abs(b - 0x30) <= 2);
+            }
+
             java.awt.image.BufferedImage mono = png("drawable-xxhdpi/ic_launcher_monochrome.png");
             int opaque = 0;
             for (int y = 0; y < mono.getHeight(); y++) {

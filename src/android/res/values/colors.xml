@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The plate of the rete family's icons (ReteClock, ReteKey, ReteGet). -->
-    <color name="ic_launcher_background">#FF263238</color>
+    <!-- The plate of the rete family's icons (ReteClock, ReteKey, ReteGet): the Rubra red the Rete
+         apps share with rubrabox and rubraview (owner, 2026-12-03; #263238 until 0.6.2). -->
+    <color name="ic_launcher_background">#FF9B1B30</color>
 </resources>

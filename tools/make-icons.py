@@ -2,7 +2,7 @@
 """Generates every launcher icon ReteGet ships: the legacy PNGs in src/android/res/drawable-*/ and
 the adaptive icon's foreground and monochrome layers for API 26 and up.
 
-The icon is the rete family's: a dark blue-grey rounded square with the name RETE across the top,
+The icon is the rete family's: a Rubra red rounded square with the name RETE across the top,
 the same plate, colour and wordmark as ReteClock and ReteKey. Where ReteClock shows the time in
 seven-segment digits, ReteGet shows what it does: an arrow pointing down into a tray, the usual
 picture of a download.
@@ -34,7 +34,9 @@ DENSITIES = {"ldpi": 36, "mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xx
 ADAPTIVE_DENSITIES = {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432}
 SAFE_ZONE = 66.0 / 108.0
 
-PLATE = (38, 50, 56, 255)  # #263238, the plate ReteClock and ReteKey are drawn on
+# The plate is the Rubra red the Rete apps share with rubrabox and rubraview (owner, 2026-12-03);
+# it was the blue-grey #263238 until 0.6.2. The monochrome layer has no colour of ours and stays.
+PLATE = (155, 27, 48, 255)  # #9b1b30, the Rubra red plate
 LETTERING = (255, 255, 255, 255)
 PLATE_RADIUS = 0.22
 

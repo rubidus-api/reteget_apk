@@ -1,0 +1,1 @@
+New look: the icon is now white on the red plate the Rete apps share. On Android 13 themed icons it looks as before. Nothing else changes.

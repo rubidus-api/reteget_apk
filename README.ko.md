@@ -1,6 +1,6 @@
-**한국어** | [English](README.md) — **ReteGet v0.6.2** — [Pages](https://rubidus-api.github.io/reteget_apk/ko.html) — [APK(Android 2.3+)](https://github.com/rubidus-api/reteget_apk/releases/download/v0.6.2/reteget-0.6.2.apk)
+**한국어** | [English](README.md) — **ReteGet v0.6.3** — [Pages](https://rubidus-api.github.io/reteget_apk/ko.html) — [APK(Android 2.3+)](https://github.com/rubidus-api/reteget_apk/releases/download/v0.6.3/reteget-0.6.3.apk)
 
-# ReteGet
+# <img src="src/android/res/drawable-xxxhdpi/ic_launcher.png" alt="" width="32" height="32" align="absmiddle"> ReteGet
 
 **오래된 안드로이드 기기를 위한 간단한 HTTPS 파일 다운로더.** 오래된 안드로이드 스마트폰에서도 HTTPS로 파일을 받을 수 있습니다. 더불어 편리한 APK 설치를 위한 기능을 함께 제공합니다. 최신 릴리즈를 찾아 받고, 확인하고, 설치 화면으로 넘겨 줍니다. PC도, ADB도, 앱 마켓도 필요 없습니다.
 

@@ -1,6 +1,6 @@
-[한국어](README.ko.md) | **English** — **ReteGet v0.6.2** — [Pages](https://rubidus-api.github.io/reteget_apk/) — [APK(Android 2.3+)](https://github.com/rubidus-api/reteget_apk/releases/download/v0.6.2/reteget-0.6.2.apk)
+[한국어](README.ko.md) | **English** — **ReteGet v0.6.3** — [Pages](https://rubidus-api.github.io/reteget_apk/) — [APK(Android 2.3+)](https://github.com/rubidus-api/reteget_apk/releases/download/v0.6.3/reteget-0.6.3.apk)
 
-# ReteGet
+# <img src="src/android/res/drawable-xxxhdpi/ic_launcher.png" alt="" width="32" height="32" align="absmiddle"> ReteGet
 
 **A simple HTTPS file downloader for older Android devices.** Download files over HTTPS even on old Android phones, from Android 2.3 on, and install APKs the easy way: ReteGet finds the newest release, checks it, and hands it to the installer. No computer, no ADB, no app store.
 
