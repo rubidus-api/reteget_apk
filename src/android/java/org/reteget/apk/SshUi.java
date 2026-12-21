@@ -16,6 +16,8 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.util.List;
 import org.reteget.core.DownloadTask;
+import org.reteget.core.HttpAuth;
+import org.reteget.core.HttpAuthQuestion;
 import org.reteget.core.RedirectQuestion;
 import org.reteget.core.TlsCertQuestion;
 import org.reteget.core.TlsPins;
@@ -427,12 +429,84 @@ final class SshUi {
                 .show();
     }
 
+    // --- trusted servers (SSH host keys and TLS certificate pins) ---
+
+    void manageTrusted() {
+        final List<KnownHosts.Entry> hosts = SshConfig.knownHosts().all();
+        final List<TlsPins.Entry> certs = TlsPins.get().all();
+        final int total = hosts.size() + certs.size();
+        AlertDialog.Builder b = new AlertDialog.Builder(a).setTitle(R.string.trusted_servers_title);
+        if (total == 0) {
+            b.setMessage(R.string.trusted_servers_empty);
+        } else {
+            String[] items = new String[total];
+            int idx = 0;
+            for (KnownHosts.Entry e : hosts) {
+                items[idx++] = a.getString(R.string.trusted_item_ssh, e.hostPort, e.keyType, e.fingerprint);
+            }
+            for (TlsPins.Entry c : certs) {
+                items[idx++] = a.getString(R.string.trusted_item_tls, c.key, c.fingerprint);
+            }
+            b.setItems(items, new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface dialog, int which) {
+                    if (which < hosts.size()) {
+                        final KnownHosts.Entry e = hosts.get(which);
+                        trustedActions(e.hostPort, e.fingerprint, true);
+                    } else {
+                        final TlsPins.Entry c = certs.get(which - hosts.size());
+                        trustedActions(c.key, c.fingerprint, false);
+                    }
+                }
+            });
+        }
+        b.setNegativeButton(R.string.ssh_close, null).show();
+    }
+
+    private void trustedActions(final String target, final String fingerprint, final boolean isSsh) {
+        String[] actions = { a.getString(R.string.trusted_copy_fp), a.getString(R.string.trusted_remove) };
+        new AlertDialog.Builder(a)
+                .setTitle(target)
+                .setItems(actions, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            a.copyToClipboard(fingerprint);
+                            Toast.makeText(a, R.string.trusted_fp_copied, Toast.LENGTH_SHORT).show();
+                            manageTrusted();
+                        } else {
+                            new AlertDialog.Builder(a)
+                                    .setMessage(a.getString(R.string.trusted_remove_confirm, target))
+                                    .setPositiveButton(R.string.trusted_remove, new DialogInterface.OnClickListener() {
+                                        public void onClick(DialogInterface d, int w) {
+                                            if (isSsh) SshConfig.knownHosts().remove(target);
+                                            else TlsPins.get().remove(target);
+                                            manageTrusted();
+                                        }
+                                    })
+                                    .setNegativeButton(android.R.string.cancel, new DialogInterface.OnClickListener() {
+                                        public void onClick(DialogInterface d, int w) {
+                                            manageTrusted();
+                                        }
+                                    })
+                                    .show();
+                        }
+                    }
+                })
+                .setNegativeButton(R.string.ssh_close, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface dialog, int which) {
+                        manageTrusted();
+                    }
+                })
+                .show();
+    }
+
     // --- questions of a waiting download ---
 
     /** The short status text for a queue entry that waits for an answer, or null when it does not. */
     String waitingText(DownloadTask t) {
         RedirectQuestion r = RedirectQuestion.fromToken(t.ask);
         if (r != null) return a.getString(R.string.redirect_wait, r.origin());
+        HttpAuthQuestion h = HttpAuthQuestion.fromToken(t.ask);
+        if (h != null) return a.getString(h.failed ? R.string.http_auth_wait_failed : R.string.http_auth_wait, h.origin);
         TlsCertQuestion c = TlsCertQuestion.fromToken(t.ask);
         if (c != null) {
             return a.getString(TlsCertQuestion.CHANGED.equals(c.kind) ? R.string.tls_wait_changed : R.string.tls_wait_unknown, c.hostPort);
@@ -447,6 +521,7 @@ final class SshUi {
     /** The label of the button that answers the entry's question. */
     int answerLabel(DownloadTask t) {
         if (RedirectQuestion.fromToken(t.ask) != null) return R.string.redirect_btn_continue;
+        if (HttpAuthQuestion.fromToken(t.ask) != null) return R.string.http_auth_btn_signin;
         TlsCertQuestion c = TlsCertQuestion.fromToken(t.ask);
         if (c != null) return TlsCertQuestion.CHANGED.equals(c.kind) ? R.string.tls_btn_replace : R.string.ssh_btn_trust;
         SshPromptException q = SshPromptException.fromToken(t.ask);
@@ -457,6 +532,40 @@ final class SshUi {
 
     /** Asks the entry's question; {@code retry} runs when the answer lets the download go on. */
     void answer(DownloadTask t, final Runnable retry) {
+        final HttpAuthQuestion h = HttpAuthQuestion.fromToken(t.ask);
+        if (h != null) {
+            if (!h.failed && HttpAuth.getSessionCredentials(h.origin) != null) {
+                retry.run();
+                return;
+            }
+            LinearLayout f = form();
+            TextView msg = new TextView(a);
+            msg.setTextColor(LABEL);
+            StringBuilder sb = new StringBuilder();
+            if (h.failed) sb.append(a.getString(R.string.http_auth_failed)).append("\n\n");
+            if (h.realm.length() > 0) sb.append(a.getString(R.string.http_auth_msg_realm, h.origin, h.realm));
+            else sb.append(a.getString(R.string.http_auth_msg, h.origin));
+            if (h.origin.startsWith("http://") && h.basicOnly) {
+                sb.append("\n\n").append(a.getString(R.string.http_auth_cleartext_warn));
+            }
+            msg.setText(sb.toString());
+            f.addView(msg);
+            final EditText user = field(f, R.string.http_auth_user, false);
+            final EditText pass = field(f, R.string.http_auth_pass, true);
+            new AlertDialog.Builder(a)
+                    .setTitle(R.string.http_auth_title)
+                    .setView(f)
+                    .setPositiveButton(R.string.http_auth_btn_signin, new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface dialog, int which) {
+                            HttpAuth.putSessionCredentials(h.origin,
+                                    user.getText().toString(), pass.getText().toString());
+                            retry.run();
+                        }
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return;
+        }
         final TlsCertQuestion c = TlsCertQuestion.fromToken(t.ask);
         if (c != null) {
             boolean other = TlsCertQuestion.CHANGED.equals(c.kind);

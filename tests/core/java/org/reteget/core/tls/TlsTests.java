@@ -173,9 +173,9 @@ public final class TlsTests {
         System.out.println("\n[TLS engine]");
         String[] names = {
             "hkdf", "x25519", "keySchedule", "gcmCrossCheck", "ecdsaCrossCheck", "rsaCrossCheck",
-            "p256Ecdh", "hostname", "serverHelloChecks", "rfc8448Replay", "rfc8448Tampering",
+            "p256Ecdh", "constantTimeP256", "hostname", "serverHelloChecks", "rfc8448Replay", "rfc8448Tampering",
             "rfc8448SplitRecords", "rfc8448PlaintextAlertRefused", "loopbackInterop", "pathValidation", "tls12UnderAttack",
-            "resumption"
+            "resumption", "parserFuzzing"
         };
         for (String n : names) {
             try {
@@ -1105,5 +1105,197 @@ public final class TlsTests {
                         Tls12Socket.connect("localhost", m2.listen.getLocalPort(), 20000, CertificatePolicy.trusting(tm));
                     }
                 });
+    }
+
+    static void constantTimeP256() throws Exception {
+        EcCurve c = EcCurve.P256;
+        BigInteger[] edges = {
+            BigInteger.ZERO,
+            BigInteger.ONE,
+            BigInteger.valueOf(2),
+            BigInteger.valueOf(3),
+            BigInteger.valueOf(7),
+            c.n.subtract(BigInteger.valueOf(2)),
+            c.n.subtract(BigInteger.ONE),
+            c.n,
+            c.n.add(BigInteger.ONE),
+            new BigInteger("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721", 16)
+        };
+        boolean match = true;
+        for (BigInteger k : edges) {
+            EcCurve.Point ct = P256ConstTime.multiply(k, c.g);
+            EcCurve.Point ref = c.multiply(k.mod(c.n), c.g);
+            if (ref == null) {
+                match &= (ct == null);
+            } else {
+                match &= (ct != null && ct.x.equals(ref.x) && ct.y.equals(ref.y) && c.isOnCurve(ct));
+            }
+        }
+        check("P256ConstTime matches Jacobian reference on edge scalars (0,1,2,3,n-1,n,n+1)", match);
+
+        // Doubling identity: 2*Q via P256ConstTime equals Q + Q via Jacobian.
+        EcCurve.Point q = P256ConstTime.multiply(BigInteger.valueOf(12345), c.g);
+        EcCurve.Point q2ct = P256ConstTime.multiply(BigInteger.valueOf(2), q);
+        EcCurve.Point q2ref = c.add(q, q);
+        check("P256ConstTime doubling matches reference", q2ct != null && q2ct.x.equals(q2ref.x) && q2ct.y.equals(q2ref.y));
+        check("P256ConstTime(k, null) returns null", P256ConstTime.multiply(BigInteger.ONE, null) == null);
+
+        // RFC 6979 A.2.5 deterministic ECDSA P-256 + SHA-256 ("sample").
+        BigInteger priv = new BigInteger("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721", 16);
+        byte[] msg = "sample".getBytes("UTF-8");
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(msg);
+        BigInteger[] rs1 = c.sign(priv, digest);
+        BigInteger[] rs2 = c.sign(priv, digest);
+        check("ECDSA P-256 RFC 6979 is deterministic", rs1[0].equals(rs2[0]) && rs1[1].equals(rs2[1]));
+        eqHex("ECDSA P-256 RFC 6979 A.2.5 r",
+                "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716",
+                to32(rs1[0]));
+        eqHex("ECDSA P-256 RFC 6979 A.2.5 s",
+                "f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8",
+                to32(rs1[1]));
+
+        // Verify our RFC 6979 signature with JDK SHA256withECDSA.
+        EcCurve.Point pub = c.multiplyBase(priv);
+        check("ECDSA P-256 self-verifies own signature", c.verify(pub, digest, rs1[0], rs1[1]));
+        byte[] rDer = rs1[0].toByteArray();
+        byte[] sDer = rs1[1].toByteArray();
+        byte[] der = new byte[6 + rDer.length + sDer.length];
+        der[0] = 0x30;
+        der[1] = (byte) (der.length - 2);
+        der[2] = 0x02;
+        der[3] = (byte) rDer.length;
+        System.arraycopy(rDer, 0, der, 4, rDer.length);
+        int p = 4 + rDer.length;
+        der[p] = 0x02;
+        der[p + 1] = (byte) sDer.length;
+        System.arraycopy(sDer, 0, der, p + 2, sDer.length);
+
+        java.security.AlgorithmParameters ap = java.security.AlgorithmParameters.getInstance("EC");
+        ap.init(new ECGenParameterSpec("secp256r1"));
+        java.security.PublicKey jdkPub = java.security.KeyFactory.getInstance("EC").generatePublic(
+                new java.security.spec.ECPublicKeySpec(
+                        new java.security.spec.ECPoint(pub.x, pub.y),
+                        ap.getParameterSpec(java.security.spec.ECParameterSpec.class)));
+        Signature v = Signature.getInstance("SHA256withECDSA");
+        v.initVerify(jdkPub);
+        v.update(msg);
+        check("JDK SHA256withECDSA verifies our RFC 6979 P-256 signature", v.verify(der));
+    }
+
+    private static byte[] to32(BigInteger v) {
+        byte[] out = new byte[32];
+        EcCurve.fixed(v, out, 0, 32);
+        return out;
+    }
+
+    static void parserFuzzing() throws Exception {
+        Random rnd = new Random(0x52657465L);
+        byte[] seedCert = Arrays.copyOfRange(h(CERT), 10, h(CERT).length - 2);
+        byte[] seedSh = h(SERVER_HELLO);
+        byte[] seedCh = h(CLIENT_HELLO);
+        Tls13Socket.ClientHelloInfo offered = Tls13Socket.ClientHelloInfo.parse(seedCh);
+        int iterations = 2000;
+        int unexpected = 0;
+        String firstBad = null;
+        for (int i = 0; i < iterations; i++) {
+            byte[] buf;
+            switch (i % 5) {
+                case 0:
+                    buf = mutate(seedCert, rnd);
+                    break;
+                case 1:
+                    buf = mutate(seedSh, rnd);
+                    break;
+                case 2:
+                    buf = mutate(h(SH_RECORD), rnd);
+                    break;
+                case 3:
+                    buf = new byte[rnd.nextInt(128)];
+                    rnd.nextBytes(buf);
+                    break;
+                default:
+                    buf = mutate(h(CV), rnd);
+                    break;
+            }
+            try {
+                X509Cert.parse(buf);
+            } catch (IllegalArgumentException e) {
+                // expected
+            } catch (RuntimeException e) {
+                if (firstBad == null) firstBad = "X509Cert iter=" + i + ": " + e;
+                unexpected++;
+            }
+            try {
+                Tls13Socket.ServerHelloInfo.parse(buf, offered);
+            } catch (TlsException e) {
+                // expected (includes TlsVersionException)
+            } catch (IllegalArgumentException e) {
+                // expected
+            } catch (RuntimeException e) {
+                if (firstBad == null) firstBad = "ServerHello iter=" + i + ": " + e;
+                unexpected++;
+            }
+            try {
+                EcCurve.parseDerSignature(buf);
+            } catch (IllegalArgumentException e) {
+                // expected
+            } catch (RuntimeException e) {
+                if (firstBad == null) firstBad = "ECDSA-DER iter=" + i + ": " + e;
+                unexpected++;
+            }
+            try {
+                EcCurve.P256.decodePoint(buf);
+            } catch (IllegalArgumentException e) {
+                // expected
+            } catch (RuntimeException e) {
+                if (firstBad == null) firstBad = "EC-point iter=" + i + ": " + e;
+                unexpected++;
+            }
+            try {
+                DerCursor dc = new DerCursor(buf);
+                while (dc.remaining() > 0) {
+                    int tag = dc.peekTag();
+                    if ((tag & 0x20) != 0) dc.readConstructed(tag);
+                    else dc.readContent(tag);
+                }
+            } catch (IllegalArgumentException e) {
+                // expected
+            } catch (RuntimeException e) {
+                if (firstBad == null) firstBad = "DerCursor iter=" + i + ": " + e;
+                unexpected++;
+            }
+            try {
+                Tls13Socket sock = new Tls13Socket(null, new ByteArrayInputStream(buf),
+                        new ByteArrayOutputStream(), "fuzz.test", CertificatePolicy.insecure());
+                sock.handshake();
+            } catch (IOException e) {
+                // expected (includes TlsException, EOFException, etc.)
+            } catch (IllegalArgumentException e) {
+                // expected
+            } catch (RuntimeException e) {
+                if (firstBad == null) firstBad = "Tls13Socket iter=" + i + ": " + e;
+                unexpected++;
+            }
+        }
+        check("parser fuzzing (" + iterations + " inputs across DER/X.509/EC/ServerHello/TLS records) fails closed"
+                + (firstBad != null ? " [" + firstBad + "]" : ""), unexpected == 0);
+    }
+
+    private static byte[] mutate(byte[] src, Random rnd) {
+        byte[] out;
+        int op = rnd.nextInt(4);
+        if (op == 0 && src.length > 2) {
+            out = Arrays.copyOf(src, 1 + rnd.nextInt(src.length - 1));
+        } else if (op == 1) {
+            out = Arrays.copyOf(src, src.length + 1 + rnd.nextInt(16));
+            for (int i = src.length; i < out.length; i++) out[i] = (byte) rnd.nextInt(256);
+        } else {
+            out = src.clone();
+        }
+        int flips = 1 + rnd.nextInt(4);
+        for (int i = 0; i < flips && out.length > 0; i++) {
+            out[rnd.nextInt(out.length)] ^= (byte) (1 << rnd.nextInt(8));
+        }
+        return out;
     }
 }

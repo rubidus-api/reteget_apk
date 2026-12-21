@@ -9,17 +9,20 @@ import java.security.Signature;
 import java.security.spec.RSAPrivateKeySpec;
 import java.util.Arrays;
 import org.reteget.core.tls.AesGcm;
+import org.reteget.core.tls.EcCurve;
 import org.reteget.core.tls.TlsRandom;
 
 /**
  * A private key for public-key authentication, in OpenSSH's own file format
- * ("-----BEGIN OPENSSH PRIVATE KEY-----", PROTOCOL.key): Ed25519 and RSA keys, unprotected or
- * protected by a passphrase (bcrypt KDF with aes256-ctr, aes128-ctr or aes256-gcm@openssh.com).
+ * ("-----BEGIN OPENSSH PRIVATE KEY-----", PROTOCOL.key): Ed25519, ECDSA (P-256), and RSA keys,
+ * unprotected or protected by a passphrase (bcrypt KDF with aes256-ctr, aes128-ctr or
+ * aes256-gcm@openssh.com).
  *
  * <p>The public half can be read without the passphrase; {@link #unlock} needs it. Unprotected
- * RSA keys in PEM form (PKCS#1 "RSA PRIVATE KEY", PKCS#8 "PRIVATE KEY") are converted on import.
- * Not supported, and said so: ECDSA and DSA keys, PuTTY .ppk files, and PEM files with their
- * old-style encryption (convert those with {@code ssh-keygen -p -f key}).
+ * RSA and ECDSA P-256 keys in PEM form (PKCS#1 "RSA PRIVATE KEY", SEC1 "EC PRIVATE KEY",
+ * PKCS#8 "PRIVATE KEY") are converted on import. Not supported, and said so: other EC curves,
+ * DSA keys, PuTTY .ppk files, and PEM files with their old-style encryption (convert those with
+ * {@code ssh-keygen -p -f key}).
  */
 public final class SshKeyFile {
 
@@ -29,7 +32,7 @@ public final class SshKeyFile {
     /** Rounds for keys written here; OpenSSH wrote 16 for years and reads any value. */
     static final int DEFAULT_ROUNDS = 16;
 
-    /** "ssh-ed25519" or "ssh-rsa". */
+    /** "ssh-ed25519", "ecdsa-sha2-nistp256", or "ssh-rsa". */
     public final String type;
     private final byte[] publicBlob;
     private final String cipher;
@@ -47,13 +50,16 @@ public final class SshKeyFile {
     }
 
     /**
-     * Reads a private key file's text. An unprotected PEM RSA key comes back converted to the
-     * OpenSSH format. An SshException says what is wrong with anything else.
+     * Reads a private key file's text. An unprotected PEM RSA or ECDSA P-256 key comes back
+     * converted to the OpenSSH format. An SshException says what is wrong with anything else.
      */
     public static SshKeyFile parse(String fileText) throws IOException {
         String t = fileText.replace("\r", "").trim();
         if (t.contains("-----BEGIN RSA PRIVATE KEY-----") || t.contains("-----BEGIN PRIVATE KEY-----")) {
-            return parse(fromPemRsa(t));
+            return parse(fromPem(t));
+        }
+        if (t.contains("-----BEGIN EC PRIVATE KEY-----")) {
+            return parse(fromPemEc(t));
         }
         if (t.startsWith("PuTTY-User-Key-File")) {
             throw new SshException("This is a PuTTY key; export it from PuTTYgen as an OpenSSH key first");
@@ -61,8 +67,8 @@ public final class SshKeyFile {
         if (t.contains("-----BEGIN ENCRYPTED PRIVATE KEY-----")) {
             throw new SshException("This key's protection is not supported; convert it with: ssh-keygen -p -f <key file>");
         }
-        if (t.contains("-----BEGIN EC PRIVATE KEY-----") || t.contains("-----BEGIN DSA PRIVATE KEY-----")) {
-            throw new SshException("Only Ed25519 and RSA keys are supported");
+        if (t.contains("-----BEGIN DSA PRIVATE KEY-----")) {
+            throw new SshException("Only Ed25519, ECDSA (P-256) and RSA keys are supported");
         }
         if (t.startsWith("ssh-") || t.startsWith("ecdsa-")) {
             throw new SshException("This is a public key; the private key file is needed");
@@ -96,8 +102,8 @@ public final class SshKeyFile {
                     + "re-protect it with: ssh-keygen -p -Z aes256-ctr -f <key file>");
         }
         String type = new SshBuf.Reader(publicBlob).text();
-        if (!SshHostKey.ED25519.equals(type) && !SshHostKey.RSA.equals(type)) {
-            throw new SshException("Only Ed25519 and RSA keys are supported (this is " + SshHostKey.printable(type) + ")");
+        if (!SshHostKey.ED25519.equals(type) && !SshHostKey.ECDSA_P256.equals(type) && !SshHostKey.RSA.equals(type)) {
+            throw new SshException("Only Ed25519, ECDSA (P-256) and RSA keys are supported (this is " + SshHostKey.printable(type) + ")");
         }
         SshHostKey.parse(publicBlob); // well-formed, and RSA of at least 2048 bits
         return new SshKeyFile(type, publicBlob, cipher, kdfOptions, priv, t.substring(b, e + END.length()) + "\n");
@@ -207,6 +213,42 @@ public final class SshKeyFile {
                     }
                 };
             }
+            if (SshHostKey.ECDSA_P256.equals(t)) {
+                String curve = r.text();
+                byte[] qBytes = r.string();
+                final BigInteger d = r.mpint();
+                if (!"nistp256".equals(curve) || d.signum() <= 0 || d.compareTo(ecN()) >= 0) {
+                    throw new SshException("This key file is damaged");
+                }
+                EcCurve.Point expected = EcCurve.P256.multiplyBase(d);
+                byte[] enc = expected == null ? null : EcCurve.P256.encodePoint(expected);
+                if (enc == null || !Arrays.equals(qBytes, enc)
+                        || !Arrays.equals(publicBlob, new SshBuf.Writer().string(t).string("nistp256").string(enc).bytes())) {
+                    throw new SshException("This key file is damaged (the public and private halves differ)");
+                }
+                return new SshIdentity() {
+                    public byte[] publicBlob() {
+                        return publicBlob.clone();
+                    }
+
+                    public String[] algorithms(String[] serverSigAlgs) {
+                        if (serverSigAlgs == null || Arrays.asList(serverSigAlgs).contains(SshHostKey.ECDSA_P256)) {
+                            return new String[] { SshHostKey.ECDSA_P256 };
+                        }
+                        return new String[0];
+                    }
+
+                    public byte[] sign(String algorithm, byte[] data) throws IOException {
+                        try {
+                            byte[] digest = MessageDigest.getInstance("SHA-256").digest(data);
+                            BigInteger[] rs = EcCurve.P256.sign(d, digest);
+                            return new SshBuf.Writer().mpint(rs[0]).mpint(rs[1]).bytes();
+                        } catch (java.security.NoSuchAlgorithmException e) {
+                            throw new SshException("Cannot sign with ECDSA on this device", e);
+                        }
+                    }
+                };
+            }
             final BigInteger n = r.mpint();
             BigInteger e = r.mpint();
             final BigInteger d = r.mpint();
@@ -306,7 +348,7 @@ public final class SshKeyFile {
         // After the two check words: the key fields and the comment; the rest is padding.
         SshBuf.Reader r = new SshBuf.Reader(plain, 8, plain.length - 8);
         r.string();
-        int fields = SshHostKey.ED25519.equals(type) ? 2 : 6;
+        int fields = SshHostKey.ED25519.equals(type) ? 2 : SshHostKey.ECDSA_P256.equals(type) ? 3 : 6;
         for (int i = 0; i <= fields; i++) r.string(); // the fields, then the comment
         byte[] body = Arrays.copyOfRange(plain, 8, plain.length - r.remaining());
         return write(publicBlob, body, null, newPassphrase);
@@ -347,10 +389,20 @@ public final class SshKeyFile {
         return parse(sb.toString());
     }
 
-    // --- PEM RSA ---
+    // --- PEM RSA / ECDSA P-256 ---
 
-    /** An unprotected PKCS#1 or PKCS#8 RSA key as OpenSSH key text. */
-    private static String fromPemRsa(String t) throws IOException {
+    private static final byte[] RSA_OID = { 0x06, 0x09, 0x2a, (byte) 0x86, 0x48, (byte) 0x86, (byte) 0xf7, 0x0d, 0x01, 0x01, 0x01 };
+    private static final byte[] EC_OID = { 0x06, 0x07, 0x2a, (byte) 0x86, 0x48, (byte) 0xce, 0x3d, 0x02, 0x01 };
+    private static final byte[] P256_OID_CONTENT = { 0x2a, (byte) 0x86, 0x48, (byte) 0xce, 0x3d, 0x03, 0x01, 0x07 };
+    private static final BigInteger EC_P256_N = new BigInteger(
+            "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", 16);
+
+    private static BigInteger ecN() {
+        return EC_P256_N;
+    }
+
+    /** An unprotected PKCS#1 RSA or PKCS#8 RSA/ECDSA-P256 key as OpenSSH key text. */
+    private static String fromPem(String t) throws IOException {
         if (t.contains("Proc-Type:") || t.contains("DEK-Info:")) {
             throw new SshException("This key's old-style protection is not supported; convert it with: ssh-keygen -p -f <key file>");
         }
@@ -368,10 +420,22 @@ public final class SshKeyFile {
             if (pkcs8) {
                 tlv(der, pos, 0x02); // version
                 int[] alg = tlv(der, pos, 0x30);
-                byte[] rsaOid = { 0x06, 0x09, 0x2a, (byte) 0x86, 0x48, (byte) 0x86, (byte) 0xf7, 0x0d, 0x01, 0x01, 0x01 };
-                if (alg[1] - alg[0] < rsaOid.length
-                        || !Arrays.equals(rsaOid, Arrays.copyOfRange(der, alg[0], alg[0] + rsaOid.length))) {
-                    throw new SshException("Only Ed25519 and RSA keys are supported");
+                if (alg[1] - alg[0] >= EC_OID.length
+                        && Arrays.equals(EC_OID, Arrays.copyOfRange(der, alg[0], alg[0] + EC_OID.length))) {
+                    int[] algPos = { alg[0] + EC_OID.length };
+                    if (algPos[0] >= alg[1]) throw new SshException("This key file is damaged");
+                    int[] curve = tlv(der, algPos, 0x06);
+                    if (algPos[0] > alg[1]) throw new SshException("This key file is damaged");
+                    byte[] curveOid = Arrays.copyOfRange(der, curve[0], curve[1]);
+                    if (!Arrays.equals(P256_OID_CONTENT, curveOid)) {
+                        throw new SshException("Only Ed25519, ECDSA (P-256) and RSA keys are supported");
+                    }
+                    int[] octets = tlv(der, pos, 0x04);
+                    return fromSec1EcDer(der, octets[0], octets[1], true);
+                }
+                if (alg[1] - alg[0] < RSA_OID.length
+                        || !Arrays.equals(RSA_OID, Arrays.copyOfRange(der, alg[0], alg[0] + RSA_OID.length))) {
+                    throw new SshException("Only Ed25519, ECDSA (P-256) and RSA keys are supported");
                 }
                 int[] octets = tlv(der, pos, 0x04);
                 pos[0] = octets[0];
@@ -391,6 +455,71 @@ public final class SshKeyFile {
         } catch (ArrayIndexOutOfBoundsException ex) {
             throw new SshException("This key file is damaged");
         }
+    }
+
+    /** An unprotected SEC1 EC P-256 key as OpenSSH key text. */
+    private static String fromPemEc(String t) throws IOException {
+        if (t.contains("Proc-Type:") || t.contains("DEK-Info:")) {
+            throw new SshException("This key's old-style protection is not supported; convert it with: ssh-keygen -p -f <key file>");
+        }
+        String begin = "-----BEGIN EC PRIVATE KEY-----";
+        String end = "-----END EC PRIVATE KEY-----";
+        int b = t.indexOf(begin);
+        int e = t.indexOf(end);
+        byte[] der = b < 0 || e < b ? null : SshBase64.decode(t.substring(b + begin.length(), e));
+        if (der == null) throw new SshException("This key file is damaged");
+        try {
+            return fromSec1EcDer(der, 0, der.length, false);
+        } catch (ArrayIndexOutOfBoundsException ex) {
+            throw new SshException("This key file is damaged");
+        }
+    }
+
+    private static String fromSec1EcDer(byte[] der, int start, int end, boolean curveChecked) throws IOException {
+        int[] pos = { start };
+        int[] seq = tlv(der, pos, 0x30);
+        if (seq[1] > end) throw new SshException("This key file is damaged");
+        pos[0] = seq[0];
+        int[] ver = tlv(der, pos, 0x02);
+        if (ver[1] - ver[0] != 1 || der[ver[0]] != 1) throw new SshException("This key file is damaged");
+        int[] privOct = tlv(der, pos, 0x04);
+        BigInteger d = new BigInteger(1, Arrays.copyOfRange(der, privOct[0], privOct[1]));
+        if (d.signum() <= 0 || d.compareTo(EC_P256_N) >= 0) throw new SshException("This key file is damaged");
+        boolean sawCurve = curveChecked;
+        byte[] pubInFile = null;
+        while (pos[0] < seq[1]) {
+            int tag = der[pos[0]] & 0xff;
+            int[] elem = tlv(der, pos, tag);
+            if (tag == 0xa0) {
+                int[] innerPos = { elem[0] };
+                int[] curve = tlv(der, innerPos, 0x06);
+                if (innerPos[0] != elem[1]) throw new SshException("This key file is damaged");
+                byte[] curveOid = Arrays.copyOfRange(der, curve[0], curve[1]);
+                if (!Arrays.equals(P256_OID_CONTENT, curveOid)) {
+                    throw new SshException("Only Ed25519, ECDSA (P-256) and RSA keys are supported");
+                }
+                sawCurve = true;
+            } else if (tag == 0xa1) {
+                int[] innerPos = { elem[0] };
+                int[] bits = tlv(der, innerPos, 0x03);
+                if (innerPos[0] != elem[1]) throw new SshException("This key file is damaged");
+                if (bits[1] - bits[0] < 2 || der[bits[0]] != 0) throw new SshException("This key file is damaged");
+                pubInFile = Arrays.copyOfRange(der, bits[0] + 1, bits[1]);
+            } else {
+                throw new SshException("This key file is damaged");
+            }
+        }
+        if (!sawCurve) {
+            throw new SshException("Only Ed25519, ECDSA (P-256) and RSA keys are supported");
+        }
+        EcCurve.Point pt = EcCurve.P256.multiplyBase(d);
+        byte[] q = pt == null ? null : EcCurve.P256.encodePoint(pt);
+        if (q == null || (pubInFile != null && !Arrays.equals(q, pubInFile))) {
+            throw new SshException("This key file is damaged (the public and private halves differ)");
+        }
+        byte[] blob = new SshBuf.Writer().string(SshHostKey.ECDSA_P256).string("nistp256").string(q).bytes();
+        byte[] keyPart = new SshBuf.Writer().string(SshHostKey.ECDSA_P256).string("nistp256").string(q).mpint(d).bytes();
+        return write(blob, keyPart, "", null).text();
     }
 
     /** Reads one DER element with the given tag at pos; returns {content start, content end} and moves pos past it. */

@@ -217,4 +217,30 @@
     <string name="browse_confirm">Download %1$d files, %2$s in all? Folders are kept as they are on the server, inside the Download folder.</string>
     <string name="browse_confirm_unknown">The size of %1$d files is not known.</string>
     <string name="browse_queued">%1$d files added to the queue</string>
+    <string name="browse_unparsed_banner">%1$d line(s) could not be parsed (tap to view)</string>
+    <string name="browse_unparsed_title">Unparsed listing lines</string>
+    <string name="browse_unparsed_copied">Copied</string>
+    <!-- 0.7.0: trusted servers management, HTTP 401 prompt, optional TLS cert export -->
+    <string name="trusted_servers_button">Trusted</string>
+    <string name="trusted_servers_title">Trusted servers</string>
+    <string name="trusted_servers_empty">No recorded SSH host keys or TLS certificates yet.</string>
+    <string name="trusted_item_ssh">SSH %1$s (%2$s)\n%3$s</string>
+    <string name="trusted_item_tls">TLS %1$s\n%2$s</string>
+    <string name="trusted_copy_fp">Copy fingerprint</string>
+    <string name="trusted_fp_copied">Fingerprint copied</string>
+    <string name="trusted_remove">Remove</string>
+    <string name="trusted_remove_confirm">Remove the recorded trust entry for %1$s? The next connection will ask again.</string>
+    <string name="http_auth_title">Sign in</string>
+    <string name="http_auth_msg">%1$s asks for a user name and password.</string>
+    <string name="http_auth_msg_realm">%1$s (%2$s) asks for a user name and password.</string>
+    <string name="http_auth_failed">The previous user name or password was rejected.</string>
+    <string name="http_auth_cleartext_warn">Warning: Basic over plain http sends the password unencrypted.</string>
+    <string name="http_auth_user">User name:</string>
+    <string name="http_auth_pass">Password:</string>
+    <string name="http_auth_btn_signin">Sign in</string>
+    <string name="http_auth_wait">Waiting: sign in to %1$s</string>
+    <string name="http_auth_wait_failed">Sign in failed: retry credentials for %1$s</string>
+    <string name="settings_export_title">Export settings</string>
+    <string name="settings_export_include_certs">Include recorded TLS certificates (%1$d)</string>
+    <string name="settings_import_confirm_certs">\nRecorded TLS certificates in file: %1$d (existing local pins stay).</string>
 </resources>

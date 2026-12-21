@@ -47,6 +47,7 @@ public class TestRunner {
         testDownloadQueue();
         testIconResources();
         testSettingsBundle();
+        testTlsPinsAndCertSettings();
         testIndexMatcher();
         testUserAgent();
 
@@ -425,7 +426,7 @@ public class TestRunner {
 
     private static void testPresetDefaultsAndMerge() {
         List<PresetItem> d = PresetItem.defaults();
-        assertEquals("four built-in rete presets", 4, d.size());
+        assertEquals("five built-in rete presets", 5, d.size());
         boolean allGithub = true;
         boolean allTemplates = true;
         for (PresetItem p : d) {
@@ -439,18 +440,34 @@ public class TestRunner {
                 d.get(2).url.endsWith("-legacy.apk") && !d.get(3).url.endsWith("-legacy.apk"));
         UrlTemplate t = new UrlTemplate(d.get(1).url);
         assertEquals("ReteClock template resolves to the release asset",
-                "https://github.com/rubidus-api/reteclock_apk/releases/download/v0.51.0/reteclock-0.51.0.apk",
+                "https://github.com/rubidus-api/reteclock_apk/releases/download/v0.66.0/reteclock-0.66.0.apk",
                 t.resolve(java.util.Collections.singletonMap("1", d.get(1).lastVersion)));
+        PresetItem spice = d.get(4);
+        assertEquals("fifth preset is ReteSpice", "ReteSpice", spice.name);
+        assertEquals("ReteSpice template resolves to the release asset",
+                "https://github.com/rubidus-api/retespice_apk/releases/download/v0.1.0/retespice-0.1.0.apk",
+                new UrlTemplate(spice.url).resolve(java.util.Collections.singletonMap("1", spice.lastVersion)));
+        assertEquals("ReteSpice index points to releases API",
+                "https://api.github.com/repos/rubidus-api/retespice_apk/releases?per_page=20",
+                spice.index);
+        assertEquals("ReteSpice sha256",
+                "a6f332d6e242541c79b47a70e8cb6569d089b9cbfa418a949acdb4dc83ae4269",
+                spice.lastSha256);
+        assertEquals("ReteSpice signer",
+                "5B:22:4A:F0:6A:76:2B:E7:91:ED:4E:B5:CE:0A:83:4A:E3:ED:1D:F4:4B:A9:C7:0F:19:CC:6E:41:10:0E:98:8E",
+                spice.lastSigFingerprint);
 
         List<PresetItem> stored = new java.util.ArrayList<PresetItem>();
         stored.add(new PresetItem("Old ReteKey",
                 "https://github.com/rubidus-api/retekey_apk/releases/download/v{1}/retekey-{1}.apk"));
+        stored.add(new PresetItem("Old ReteSpice",
+                "https://github.com/rubidus-api/retespice_apk/releases/download/v{1}/retespice-{1}.apk"));
         stored.add(new PresetItem("My mirror", "https://example.org/files/{1}.zip"));
         stored.add(new PresetItem("Old ReteGet",
                 "https://github.com/rubidus-api/reteget_apk/releases/download/v{1}/reteget-{1}.apk"));
         List<PresetItem> merged = PresetItem.mergeDefaults(stored);
-        assertEquals("merge keeps user presets and refreshes built-ins", 5, merged.size());
-        assertEquals("user preset kept after the built-ins", "My mirror", merged.get(4).name);
+        assertEquals("merge keeps user presets and refreshes built-ins", 6, merged.size());
+        assertEquals("user preset kept after the built-ins", "My mirror", merged.get(5).name);
         assertEquals("stale built-in replaced by the current one", "ReteGet", merged.get(0).name);
     }
 
@@ -648,6 +665,12 @@ public class TestRunner {
             int h = mono.getHeight();
             assertTrue("icon: arrow and tray are separate shapes on the themed layer",
                     pieces(mono, h / 2, h) >= 2);
+            File svgFile = new File("docs/assets/icon.svg");
+            assertTrue("icon: docs/assets/icon.svg exists", svgFile.isFile());
+            String svg = new String(java.nio.file.Files.readAllBytes(svgFile.toPath()), "UTF-8").trim();
+            assertTrue("icon: SVG starts with <svg, uses #9b1b30 and <path, and has no <script>",
+                    svg.startsWith("<svg") && svg.contains("#9b1b30") && svg.contains("<path")
+                            && !svg.toLowerCase(java.util.Locale.US).contains("<script"));
         } catch (Exception e) {
             assertTrue("icon resources: " + e, false);
         }
@@ -666,7 +689,7 @@ public class TestRunner {
         assertEquals("settings: option survives", Boolean.TRUE, r.builtInTls);
         assertEquals("settings: auto_upgrade survives", Boolean.FALSE, r.autoUpgrade);
         assertEquals("settings: all presets survive", b.presets.size(), r.presets.size());
-        assertEquals("settings: quotes, backslash and Hangul in a name survive", "Mirror \"A\" \\ 한글", r.presets.get(4).name);
+        assertEquals("settings: quotes, backslash and Hangul in a name survive", "Mirror \"A\" \\ 한글", r.presets.get(PresetItem.defaults().size()).name);
         assertEquals("settings: preset record survives", PresetItem.defaults().get(1).toJson(), r.presets.get(1).toJson());
         assertEquals("settings: signer survives", "reteclock", r.signers.get("com.reteclock")[1]);
         assertTrue("settings: a file this wrote reads without complaints", r.complaints.isEmpty());
@@ -698,7 +721,7 @@ public class TestRunner {
         SettingsBundle.Merge m = SettingsBundle.mergePresets(current, r.presets);
         assertEquals("settings merge: phone-only preset kept first", "Only here", m.presets.get(0).name);
         assertEquals("settings merge: matching URL takes the imported name", "ReteClock", m.presets.get(1).name);
-        assertEquals("settings merge: counts", "4 added, 1 updated", m.added + " added, " + m.updated + " updated");
+        assertEquals("settings merge: counts", "5 added, 1 updated", m.added + " added, " + m.updated + " updated");
 
         boolean rejected = false;
         try {
@@ -707,6 +730,39 @@ public class TestRunner {
             rejected = true;
         }
         assertTrue("settings: a file that is not ReteGet settings is refused", rejected);
+    }
+
+    private static void testTlsPinsAndCertSettings() {
+        String fp1 = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99";
+        String fp2 = "11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00";
+        assertEquals("TlsPins key normalizes ftpes to ftps", "ftps://nas.local:21", TlsPins.key("ftpes", "NAS.local", 21));
+        assertEquals("TlsPins key keeps https separate", "https://nas.local:21", TlsPins.key("https", "NAS.local", 21));
+        final String[] slot = new String[1];
+        TlsPins.Store store = new TlsPins.Store() {
+            public String load() { return slot[0]; }
+            public void save(String data) { slot[0] = data; }
+        };
+        slot[0] = "old.nas:990 " + fp1 + "\n";
+        TlsPins pins = new TlsPins(store);
+        assertEquals("legacy bare entry migrated as ftps://", fp1, pins.get("ftps://old.nas:990"));
+        assertEquals("legacy bare entry not matched by https://", null, pins.get("https://old.nas:990"));
+        assertEquals("all() returns migrated entry", 1, pins.all().size());
+        assertEquals("importMissing adds new and skips existing", 1,
+                pins.importMissing("ftps://old.nas:990 " + fp2 + "\nhttps://web.local:443 " + fp2 + "\n"));
+        assertEquals("existing pin was not overwritten", fp1, pins.get("ftps://old.nas:990"));
+        assertEquals("new https pin imported", fp2, pins.get("https://web.local:443"));
+        assertEquals("all() has 2 entries", 2, pins.all().size());
+
+        SettingsBundle out = new SettingsBundle();
+        out.tlsPins = pins.export();
+        String ini = out.write();
+        assertTrue("SettingsBundle writes [cert-1]", ini.contains("[cert-1]") && ini.contains("https://web.local:443"));
+        SettingsBundle parsed = SettingsBundle.parse(ini);
+        assertTrue("SettingsBundle [cert-N] round-trips cleanly",
+                parsed.complaints.isEmpty() && parsed.tlsPins.contains("ftps://old.nas:990 " + fp1)
+                        && parsed.tlsPins.contains("https://web.local:443 " + fp2));
+        SettingsBundle bad = SettingsBundle.parse("# reteget settings 1\n[cert-1]\nserver = \"https://bad\"\nsha256 = \"short\"\n");
+        assertEquals("invalid [cert-1] emits complaint", 1, bad.complaints.size());
     }
 
     private static void testUserAgent() {

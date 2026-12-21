@@ -59,33 +59,38 @@ public final class RemoteWalker {
     public static List<Planned> plan(List<RemoteEntry> checked, Lister lister, Progress progress) throws IOException {
         List<Planned> out = new ArrayList<Planned>();
         Set<String> walked = new HashSet<String>();
+        Set<String> seenFiles = new HashSet<String>();
         int[] listings = { 0 };
         for (RemoteEntry e : checked) {
             if (e.directory) {
-                walk(e.url, e.name, 1, lister, progress, out, walked, listings);
-            } else {
-                add(out, new Planned(e.url, "", e.name, e.size));
+                walk(e.url, e.name, 1, lister, progress, out, walked, seenFiles, listings);
+            }
+        }
+        for (RemoteEntry e : checked) {
+            if (!e.directory) {
+                add(out, seenFiles, new Planned(e.url, "", e.name, e.size));
             }
         }
         return out;
     }
 
     private static void walk(String folderUrl, String subdir, int depth, Lister lister, Progress progress,
-                             List<Planned> out, Set<String> walked, int[] listings) throws IOException {
+                             List<Planned> out, Set<String> walked, Set<String> seenFiles, int[] listings) throws IOException {
         if (!walked.add(Listings.stripUserInfo(folderUrl))) return;
         if (depth > MAX_DEPTH) throw new TooManyException("folder levels", MAX_DEPTH);
         if (++listings[0] > MAX_LISTINGS) throw new TooManyException("folders", MAX_LISTINGS);
         if (progress != null && !progress.listing(folderUrl, out.size())) throw new IOException("Cancelled");
         List<RemoteEntry> entries = lister.list(folderUrl);
         for (RemoteEntry e : entries) {
-            if (!e.directory) add(out, new Planned(e.url, subdir, e.name, e.size));
+            if (!e.directory) add(out, seenFiles, new Planned(e.url, subdir, e.name, e.size));
         }
         for (RemoteEntry e : entries) {
-            if (e.directory) walk(e.url, subdir + "/" + e.name, depth + 1, lister, progress, out, walked, listings);
+            if (e.directory) walk(e.url, subdir + "/" + e.name, depth + 1, lister, progress, out, walked, seenFiles, listings);
         }
     }
 
-    private static void add(List<Planned> out, Planned p) throws TooManyException {
+    private static void add(List<Planned> out, Set<String> seenFiles, Planned p) throws TooManyException {
+        if (!seenFiles.add(Listings.stripUserInfo(p.url))) return;
         if (out.size() >= MAX_FILES) throw new TooManyException("files", MAX_FILES);
         out.add(p);
     }

@@ -54,7 +54,7 @@ public final class TestSshServer implements Runnable {
     public String[] kexAlgs = { "curve25519-sha256", "ecdh-sha2-nistp256", "diffie-hellman-group14-sha256" };
     public String hostKeyType = "ssh-ed25519"; // or ecdsa-sha2-nistp256, ssh-rsa
     public String[] rsaSigAlgs = { "rsa-sha2-512", "rsa-sha2-256" };
-    public String[] ciphers = { "aes128-ctr", "aes256-ctr", "aes128-gcm@openssh.com", "aes256-gcm@openssh.com" };
+    public String[] ciphers = { "chacha20-poly1305@openssh.com", "aes128-ctr", "aes256-ctr", "aes128-gcm@openssh.com", "aes256-gcm@openssh.com" };
     public String[] macs = { "hmac-sha2-256" };
     public boolean strict = true;
     public boolean ignoreBeforeKexinit;
@@ -327,6 +327,7 @@ public final class TestSshServer implements Runnable {
         Mac macOut, macIn;
         SecretKeySpec gcmKeyOut, gcmKeyIn;
         byte[] gcmIvOut, gcmIvIn;
+        ChaCha20Poly1305 chachaOut, chachaIn;
         long seqOut, seqIn;
 
         String clientVersion;
@@ -523,7 +524,10 @@ public final class TestSshServer implements Runnable {
             Mac m = null;
             SecretKeySpec gcmKey = null;
             byte[] gcmIv = null;
-            if (cipher.contains("gcm")) {
+            ChaCha20Poly1305 chacha = null;
+            if ("chacha20-poly1305@openssh.com".equals(cipher)) {
+                chacha = new ChaCha20Poly1305(derive(k, h, key, ChaCha20Poly1305.KEY_LEN));
+            } else if (cipher.contains("gcm")) {
                 gcmKey = new SecretKeySpec(derive(k, h, key, keyLen), "AES");
                 gcmIv = derive(k, h, iv, 12);
             } else {
@@ -538,21 +542,24 @@ public final class TestSshServer implements Runnable {
                 macOut = m;
                 gcmKeyOut = gcmKey;
                 gcmIvOut = gcmIv;
+                chachaOut = chacha;
                 if (strict && clientStrict) seqOut = 0;
             } else {
                 ctrIn = ctr;
                 macIn = m;
                 gcmKeyIn = gcmKey;
                 gcmIvIn = gcmIv;
+                chachaIn = chacha;
                 if (strict && clientStrict) seqIn = 0;
             }
         }
 
         void send(byte[] payload) throws Exception {
             boolean gcm = gcmKeyOut != null;
+            boolean chacha = chachaOut != null;
             int block = gcm || ctrOut != null ? 16 : 8;
             int body = 1 + payload.length;
-            int pad = block - (gcm ? body : body + 4) % block;
+            int pad = block - (gcm || chacha ? body : body + 4) % block;
             if (pad < 4) pad += block;
             byte[] p = new byte[4 + body + pad];
             int len = body + pad;
@@ -562,7 +569,9 @@ public final class TestSshServer implements Runnable {
             p[3] = (byte) len;
             p[4] = (byte) pad;
             System.arraycopy(payload, 0, p, 5, payload.length);
-            if (gcm) {
+            if (chacha) {
+                out.write(chachaOut.encrypt(seqOut, p));
+            } else if (gcm) {
                 Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
                 c.init(Cipher.ENCRYPT_MODE, gcmKeyOut, new GCMParameterSpec(128, gcmIvOut));
                 c.updateAAD(p, 0, 4);
@@ -600,7 +609,13 @@ public final class TestSshServer implements Runnable {
 
         byte[] recv() throws Exception {
             byte[] p;
-            if (gcmKeyIn != null) {
+            if (chachaIn != null) {
+                byte[] encLen = readN(4);
+                int len = (int) chachaIn.decryptLength(seqIn, encLen);
+                byte[] encPayload = readN(len);
+                byte[] tag = readN(ChaCha20Poly1305.TAG_LEN);
+                p = chachaIn.decryptPayload(seqIn, encLen, encPayload, tag);
+            } else if (gcmKeyIn != null) {
                 byte[] lb = readN(4);
                 int len = (int) new R(lb, 0).u32();
                 byte[] ct = readN(len + 16);
@@ -733,6 +748,8 @@ public final class TestSshServer implements Runnable {
                 for (byte[] k : authorizedKeys) known |= Arrays.equals(k, blob);
                 String keyType = new R(blob, 0).text();
                 boolean algOk = "ssh-ed25519".equals(keyType) ? "ssh-ed25519".equals(alg)
+                        : "ecdsa-sha2-nistp256".equals(keyType) ? "ecdsa-sha2-nistp256".equals(alg)
+                        && (serverSigAlgs == null || Arrays.asList(serverSigAlgs).contains(alg))
                         : "ssh-rsa".equals(keyType) && ("rsa-sha2-256".equals(alg) || "rsa-sha2-512".equals(alg))
                         && (serverSigAlgs == null || Arrays.asList(serverSigAlgs).contains(alg));
                 log.add("publickey " + alg + (hasSig ? " signed" : " query"));
@@ -972,6 +989,32 @@ public final class TestSshServer implements Runnable {
             s.initVerify(KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(enc)));
             s.update(data);
             return s.verify(sig);
+        }
+        if ("ecdsa-sha2-nistp256".equals(alg)) {
+            r.text(); // "nistp256"
+            byte[] q = r.str();
+            ECPoint w = new ECPoint(new BigInteger(1, Arrays.copyOfRange(q, 1, 33)), new BigInteger(1, Arrays.copyOfRange(q, 33, 65)));
+            java.security.AlgorithmParameters ap = java.security.AlgorithmParameters.getInstance("EC");
+            ap.init(new ECGenParameterSpec("secp256r1"));
+            PublicKey pk = KeyFactory.getInstance("EC").generatePublic(
+                    new ECPublicKeySpec(w, ap.getParameterSpec(java.security.spec.ECParameterSpec.class)));
+            R sr = new R(sig, 0);
+            byte[] rDer = new BigInteger(1, sr.str()).toByteArray();
+            byte[] sDer = new BigInteger(1, sr.str()).toByteArray();
+            byte[] der = new byte[6 + rDer.length + sDer.length];
+            der[0] = 0x30;
+            der[1] = (byte) (der.length - 2);
+            der[2] = 0x02;
+            der[3] = (byte) rDer.length;
+            System.arraycopy(rDer, 0, der, 4, rDer.length);
+            int p = 4 + rDer.length;
+            der[p] = 0x02;
+            der[p + 1] = (byte) sDer.length;
+            System.arraycopy(sDer, 0, der, p + 2, sDer.length);
+            Signature s = Signature.getInstance("SHA256withECDSA");
+            s.initVerify(pk);
+            s.update(data);
+            return s.verify(der);
         }
         BigInteger e = new BigInteger(r.str());
         BigInteger n = new BigInteger(r.str());

@@ -22,9 +22,15 @@ public final class TlsClient {
      */
     public static TlsConnection connect(String host, int port, int timeoutMs, X509TrustManager trustManager)
             throws IOException {
-        String asciiHost = IDN.toASCII(host).toLowerCase(java.util.Locale.US);
         CertificatePolicy policy = trustManager == null
                 ? CertificatePolicy.insecure() : CertificatePolicy.trusting(trustManager);
+        return connect(host, port, timeoutMs, policy);
+    }
+
+    /** Connects with an explicit certificate policy (normal, pinned, or insecure). */
+    public static TlsConnection connect(String host, int port, int timeoutMs, CertificatePolicy policy)
+            throws IOException {
+        String asciiHost = IDN.toASCII(host).toLowerCase(java.util.Locale.US);
         try {
             return Tls13Socket.connect(asciiHost, port, timeoutMs, policy);
         } catch (TlsVersionException e) {

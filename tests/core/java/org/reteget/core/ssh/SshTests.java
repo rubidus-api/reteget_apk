@@ -29,7 +29,9 @@ public final class SshTests {
         testEd25519Vectors();
         testEd25519AgainstJdk();
         testEd25519Rejections();
+        testEd25519NonCanonicalY();
         testAesCtr();
+        testChaCha20Poly1305Vectors();
         testHmac();
         testWireTypes();
         testDhGroup();
@@ -49,6 +51,7 @@ public final class SshTests {
         testKeyFilesOwn();
         testKeyFilesFromSshKeygen();
         testPublicKeyAuthentication();
+        testEcdsaKeyFilesAndAuth();
     }
 
     // --- key files ---
@@ -137,7 +140,7 @@ public final class SshTests {
             String[][] bad = {
                     { "PuTTY-User-Key-File-3: ssh-ed25519\n", "PuTTY" },
                     { "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINdamAGCsQq31Uv+08lkBzoO4XLz2qYjJa8CGmj3B1Ea x", "public key" },
-                    { "-----BEGIN EC PRIVATE KEY-----\nAAAA\n-----END EC PRIVATE KEY-----", "Only Ed25519 and RSA" },
+                    { "-----BEGIN DSA PRIVATE KEY-----\nAAAA\n-----END DSA PRIVATE KEY-----", "Only Ed25519, ECDSA (P-256) and RSA" },
                     { "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\nAAAA\n-----END RSA PRIVATE KEY-----", "ssh-keygen -p" },
                     { "hello", "not an OpenSSH private key" },
                     { "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----", "not an OpenSSH private key" },
@@ -217,6 +220,9 @@ public final class SshTests {
                     { "ed_plain", "-t", "ed25519", "-N", "" },
                     { "ed_pass", "-t", "ed25519", "-N", "secret pass" },
                     { "ed_gcm", "-t", "ed25519", "-N", "secret pass", "-Z", "aes256-gcm@openssh.com" },
+                    { "ec_plain", "-t", "ecdsa", "-b", "256", "-N", "" },
+                    { "ec_pass", "-t", "ecdsa", "-b", "256", "-N", "secret pass" },
+                    { "ec_pem", "-t", "ecdsa", "-b", "256", "-N", "", "-m", "PEM" },
                     { "rsa_pass", "-t", "rsa", "-b", "2048", "-N", "secret pass" },
                     { "rsa_pem", "-t", "rsa", "-b", "2048", "-N", "", "-m", "PEM" },
                     { "rsa_p8", "-t", "rsa", "-b", "2048", "-N", "", "-m", "PKCS8" },
@@ -225,8 +231,9 @@ public final class SshTests {
                 List<String> cmd = new ArrayList<String>(Arrays.asList("ssh-keygen", "-q", "-C", "c@t", "-f", c[0]));
                 cmd.addAll(Arrays.asList(c).subList(1, c.length));
                 run(dir, cmd.toArray(new String[0]));
-                String pass = c[4].length() > 0 && !"2048".equals(c[4]) ? c[4] : c.length > 6 && c[5].equals("-N") ? c[6] : "";
-                if ("rsa_pass".equals(c[0])) pass = "secret pass";
+                String pass = c[4].length() > 0 && !"2048".equals(c[4]) && !"256".equals(c[4]) ? c[4]
+                        : c.length > 6 && c[5].equals("-N") ? c[6] : "";
+                if ("rsa_pass".equals(c[0]) || "ec_pass".equals(c[0])) pass = "secret pass";
                 SshKeyFile k = SshKeyFile.parse(readText(new java.io.File(dir, c[0])));
                 String pubLine = readText(new java.io.File(dir, c[0] + ".pub")).trim();
                 checkEq("ssh-keygen " + c[0] + ": public key line", pubLine, k.publicKeyLine("c@t"));
@@ -414,7 +421,7 @@ public final class SshTests {
 
     private static void testAlgorithmMatrix() {
         String[] kexes = { "curve25519-sha256", "curve25519-sha256@libssh.org", "ecdh-sha2-nistp256", "diffie-hellman-group14-sha256" };
-        String[] ciphers = { "aes128-ctr", "aes256-ctr", "aes128-gcm@openssh.com", "aes256-gcm@openssh.com" };
+        String[] ciphers = { "chacha20-poly1305@openssh.com", "aes128-ctr", "aes256-ctr", "aes128-gcm@openssh.com", "aes256-gcm@openssh.com" };
         for (String kex : kexes) {
             for (String cipher : ciphers) {
                 TestSshServer srv = null;
@@ -444,7 +451,8 @@ public final class SshTests {
                 Fetch f = fetch(srv, "/pub/file.bin");
                 check("host key " + hk[1] + ": file identical" + (f.error != null ? " (" + f.error + ")" : ""),
                         f.error == null && Arrays.equals(FILE, f.data) && hk[1].equals(srv.lastHostKeyAlg));
-                checkEq("host key " + hk[1] + ": summary", "SSH curve25519-sha256 aes128-ctr " + hk[1], f.summary);
+                checkEq("host key " + hk[1] + ": summary",
+                        "SSH curve25519-sha256 chacha20-poly1305@openssh.com " + hk[1], f.summary);
             } catch (Exception e) {
                 check("host key " + hk[1] + ": " + e, false);
             } finally {
@@ -481,7 +489,7 @@ public final class SshTests {
 
     private static void testRekey() {
         byte[] big = content(1200000, 9);
-        for (String cipher : new String[] { "aes128-ctr", "aes128-gcm@openssh.com" }) {
+        for (String cipher : new String[] { "chacha20-poly1305@openssh.com", "aes128-ctr", "aes128-gcm@openssh.com" }) {
             for (int strict = 0; strict < 2; strict++) {
                 String name = cipher + (strict == 1 ? ", strict" : ", not strict");
                 TestSshServer srv = null;
@@ -741,7 +749,7 @@ public final class SshTests {
     }
 
     private static void testTampering() {
-        for (String cipher : new String[] { "aes128-ctr", "aes128-gcm@openssh.com" }) {
+        for (String cipher : new String[] { "chacha20-poly1305@openssh.com", "aes128-ctr", "aes128-gcm@openssh.com" }) {
             TestSshServer srv = null;
             try {
                 srv = server();
@@ -892,6 +900,208 @@ public final class SshTests {
         byte[] offCurve = hex("0200000000000000000000000000000000000000000000000000000000000000");
         check("Ed25519: point off the curve refused", !Ed25519.verify(offCurve, msg, sig));
         check("Ed25519: wrong lengths refused", !Ed25519.verify(new byte[31], msg, sig) && !Ed25519.verify(pk, msg, new byte[63]));
+    }
+
+    private static void testEd25519NonCanonicalY() {
+        byte[] msg = "canonical y".getBytes();
+        byte[] zeroSig = new byte[64];
+        // p = 2^255 - 19 = ed ff..ff 7f (little-endian)
+        byte[] yEqP = hex("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
+        byte[] yEqPPlus1 = hex("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
+        byte[] yEqPPlus5 = hex("f2ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
+        byte[] xZeroNeg = hex("0100000000000000000000000000000000000000000000000000000000000080");
+        byte[] order2Neg = hex("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+        check("Ed25519: non-canonical y = p refused", !Ed25519.verify(yEqP, msg, zeroSig));
+        check("Ed25519: non-canonical y = p + 1 refused", !Ed25519.verify(yEqPPlus1, msg, zeroSig));
+        check("Ed25519: non-canonical y = p + 5 refused", !Ed25519.verify(yEqPPlus5, msg, zeroSig));
+        check("Ed25519: x = 0 with sign bit 1 refused (0, 1)", !Ed25519.verify(xZeroNeg, msg, zeroSig));
+        check("Ed25519: x = 0 with sign bit 1 refused (0, -1)", !Ed25519.verify(order2Neg, msg, zeroSig));
+    }
+
+    private static void testChaCha20Poly1305Vectors() {
+        // RFC 8439 section 2.3.2 ChaCha20 block test vector.
+        byte[] key = hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+        int[] kw = new int[8];
+        for (int i = 0; i < 8; i++) kw[i] = ChaCha20Poly1305.le32Int(key, i * 4);
+        byte[] block = new byte[64];
+        ChaCha20Poly1305.chacha20Block(kw, 1, 0x09000000, 0x4a000000, 0x00000000, block);
+        checkEq("ChaCha20 RFC 8439 2.3.2 block",
+                "10f1e7e4d13b5915500fdd1fa32071c4c7d1f4c733c068030422aa9ac3d46c4e"
+                        + "d2826446079faa0914c2d705d98b02a2b5129cd1de164eb9cbd083e8a2503c4e",
+                hex(block));
+
+        // RFC 8439 section 2.4.2 ChaCha20 encryption test vector.
+        byte[] pt = ("Ladies and Gentlemen of the class of '99: If I could offer you "
+                + "only one tip for the future, sunscreen would be it.").getBytes();
+        byte[] ct = new byte[pt.length];
+        ChaCha20Poly1305.chacha20Xor(kw, 1, 0x00000000, 0x4a000000, 0x00000000, pt, 0, ct, 0, pt.length);
+        checkEq("ChaCha20 RFC 8439 2.4.2 encrypt",
+                "6e2e359a2568f98041ba0728dd0d6981e97e7aec1d4360c20a27afccfd9fae0b"
+                        + "f91b65c5524733ab8f593dabcd62b3571639d624e65152ab8f530c359f0861d8"
+                        + "07ca0dbf500d6a6156a38e088a22b65e52bc514d16ccf806818ce91ab7793736"
+                        + "5af90bbf74a35be6b40b8eedf2785e42874d",
+                hex(ct));
+
+        // RFC 8439 section 2.5.2 Poly1305 test vector.
+        byte[] polyKey = hex("85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b");
+        byte[] polyMsg = "Cryptographic Forum Research Group".getBytes();
+        checkEq("Poly1305 RFC 8439 2.5.2 tag",
+                "a8061dc1305136c6c22b8baf0c0127a9",
+                hex(ChaCha20Poly1305.poly1305(polyKey, polyMsg, 0, polyMsg.length)));
+
+        // OpenSSH packet framing round trip and tampering refusal.
+        byte[] sshKey = new byte[64];
+        new Random(99).nextBytes(sshKey);
+        ChaCha20Poly1305 cipher = new ChaCha20Poly1305(sshKey);
+        byte[] plain = new byte[4 + 24];
+        plain[3] = 24;
+        plain[4] = 4;
+        for (int i = 5; i < plain.length; i++) plain[i] = (byte) i;
+        byte[] wire = cipher.encrypt(7L, plain);
+        byte[] encLen = Arrays.copyOfRange(wire, 0, 4);
+        byte[] encPayload = Arrays.copyOfRange(wire, 4, wire.length - 16);
+        byte[] tag = Arrays.copyOfRange(wire, wire.length - 16, wire.length);
+        check("ChaCha20-Poly1305 packet round trip",
+                cipher.decryptLength(7L, encLen) == 24
+                        && Arrays.equals(Arrays.copyOfRange(plain, 4, plain.length),
+                                cipher.decryptPayload(7L, encLen, encPayload, tag)));
+        boolean rejected = false;
+        try {
+            byte[] badTag = tag.clone();
+            badTag[0] ^= 1;
+            cipher.decryptPayload(7L, encLen, encPayload, badTag);
+        } catch (SecurityException e) {
+            rejected = true;
+        }
+        check("ChaCha20-Poly1305 rejects altered tag", rejected);
+        rejected = false;
+        try {
+            byte[] badLen = encLen.clone();
+            badLen[1] ^= 1;
+            cipher.decryptPayload(7L, badLen, encPayload, tag);
+        } catch (SecurityException e) {
+            rejected = true;
+        }
+        check("ChaCha20-Poly1305 rejects altered encrypted length", rejected);
+
+        // Independent cross-check of OpenSSH PROTOCOL.chacha20poly1305 framing against JDK ChaCha20 + BigInteger Poly1305.
+        try {
+            byte[] k2Bytes = Arrays.copyOfRange(sshKey, 0, 32);
+            byte[] k1Bytes = Arrays.copyOfRange(sshKey, 32, 64);
+            byte[] nonce12 = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7 }; // 00000000 || bigEndian64(seq=7)
+
+            Cipher jdkLen = Cipher.getInstance("ChaCha20");
+            jdkLen.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(k1Bytes, "ChaCha20"),
+                    new javax.crypto.spec.ChaCha20ParameterSpec(nonce12, 0));
+            byte[] expLen = jdkLen.doFinal(Arrays.copyOf(plain, 4));
+
+            Cipher jdkPoly = Cipher.getInstance("ChaCha20");
+            jdkPoly.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(k2Bytes, "ChaCha20"),
+                    new javax.crypto.spec.ChaCha20ParameterSpec(nonce12, 0));
+            byte[] refPolyKey = jdkPoly.doFinal(new byte[32]);
+
+            Cipher jdkPay = Cipher.getInstance("ChaCha20");
+            jdkPay.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(k2Bytes, "ChaCha20"),
+                    new javax.crypto.spec.ChaCha20ParameterSpec(nonce12, 1));
+            byte[] expPay = jdkPay.doFinal(Arrays.copyOfRange(plain, 4, plain.length));
+
+            byte[] expAadCt = new byte[4 + expPay.length];
+            System.arraycopy(expLen, 0, expAadCt, 0, 4);
+            System.arraycopy(expPay, 0, expAadCt, 4, expPay.length);
+            byte[] expTag = refPoly1305BigInt(refPolyKey, expAadCt);
+            byte[] expWire = new byte[expAadCt.length + 16];
+            System.arraycopy(expAadCt, 0, expWire, 0, expAadCt.length);
+            System.arraycopy(expTag, 0, expWire, expAadCt.length, 16);
+            check("ChaCha20-Poly1305 matches independent JDK ChaCha20 + BigInteger Poly1305",
+                    Arrays.equals(expWire, wire));
+        } catch (Exception e) {
+            check("ChaCha20-Poly1305 independent cross-check: " + e, false);
+        }
+    }
+
+    /** Reference RFC 8439 Poly1305 over {@code msg} using BigInteger mod (2^130 - 5). */
+    private static byte[] refPoly1305BigInt(byte[] key, byte[] msg) {
+        byte[] rBytes = Arrays.copyOf(key, 16);
+        rBytes[3] &= 15; rBytes[7] &= 15; rBytes[11] &= 15; rBytes[15] &= 15;
+        rBytes[4] &= (byte) 252; rBytes[8] &= (byte) 252; rBytes[12] &= (byte) 252;
+        BigInteger r = leBigInt(rBytes, 0, 16);
+        BigInteger s = leBigInt(key, 16, 16);
+        BigInteger p = BigInteger.ONE.shiftLeft(130).subtract(BigInteger.valueOf(5));
+        BigInteger acc = BigInteger.ZERO;
+        for (int off = 0; off < msg.length; off += 16) {
+            int n = Math.min(16, msg.length - off);
+            byte[] block = new byte[n + 1];
+            System.arraycopy(msg, off, block, 0, n);
+            block[n] = 1;
+            acc = acc.add(leBigInt(block, 0, block.length)).multiply(r).mod(p);
+        }
+        acc = acc.add(s);
+        byte[] tag = new byte[16];
+        byte[] be = acc.toByteArray();
+        for (int i = 0; i < 16 && i < be.length; i++) {
+            tag[i] = be[be.length - 1 - i];
+        }
+        return tag;
+    }
+
+    private static BigInteger leBigInt(byte[] b, int off, int len) {
+        byte[] be = new byte[len];
+        for (int i = 0; i < len; i++) be[i] = b[off + len - 1 - i];
+        return new BigInteger(1, be);
+    }
+
+    private static void testEcdsaKeyFilesAndAuth() {
+        TestSshServer srv = null;
+        try {
+            // PKCS#8 ECDSA P-256 key made by the JDK, imported, passphrase-protected, and used for SSH auth.
+            KeyPair kp = TestSshServer.generate("ecdsa-sha2-nistp256");
+            String pem = "-----BEGIN PRIVATE KEY-----\n" + SshBase64.encode(kp.getPrivate().getEncoded(), true)
+                    + "\n-----END PRIVATE KEY-----\n";
+            SshKeyFile ec = SshKeyFile.parse(pem);
+            check("PKCS#8 ECDSA P-256 converted: same public blob as JDK",
+                    "ecdsa-sha2-nistp256".equals(ec.type) && Arrays.equals(TestSshServer.blob(kp.getPublic()), ec.publicBlob()));
+            SshKeyFile locked = ec.withPassphrase(null, "ec-pass");
+            check("ECDSA P-256 withPassphrase round-trip", locked.isProtected() && Arrays.equals(ec.publicBlob(), locked.publicBlob()));
+            boolean wrong = false;
+            try {
+                locked.unlock("wrong");
+            } catch (SshException e) {
+                wrong = "Wrong passphrase".equals(e.getMessage());
+            }
+            check("ECDSA P-256 wrong passphrase refused", wrong);
+            SshIdentity id = locked.unlock("ec-pass");
+
+            srv = server();
+            srv.allowPassword = false;
+            srv.ciphers = new String[] { "chacha20-poly1305@openssh.com" };
+            srv.authorizedKeys.add(ec.publicBlob());
+            srv.rekeyAfterFileBytes = 50000;
+            srv.start();
+            Fetch f = fetch(srv.port(), "/pub/file.bin", "user", null, id, TRUST_ALL, null, 0, -1);
+            check("ECDSA P-256 public-key auth over ChaCha20-Poly1305 with rekey" + (f.error != null ? " (" + f.error + ")" : ""),
+                    f.error == null && Arrays.equals(FILE, f.data) && srv.kexCount >= 2
+                            && srv.log.contains("publickey ecdsa-sha2-nistp256 signed"));
+        } catch (Exception e) {
+            check("ECDSA key files and auth: " + e, false);
+        } finally {
+            if (srv != null) srv.close();
+        }
+        // Unsupported curve (P-384) PKCS#8 PEM must be rejected cleanly.
+        try {
+            KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
+            g.initialize(new java.security.spec.ECGenParameterSpec("secp384r1"));
+            String pem384 = "-----BEGIN PRIVATE KEY-----\n" + SshBase64.encode(g.generateKeyPair().getPrivate().getEncoded(), true)
+                    + "\n-----END PRIVATE KEY-----\n";
+            String msg = null;
+            try {
+                SshKeyFile.parse(pem384);
+            } catch (IOException e) {
+                msg = e.getMessage();
+            }
+            check("ECDSA P-384 PEM cleanly rejected", msg != null && msg.contains("ECDSA (P-256)"));
+        } catch (Exception e) {
+            check("ECDSA P-384 refusal: " + e, false);
+        }
     }
 
     // --- AES-CTR ---

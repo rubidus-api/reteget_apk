@@ -43,6 +43,7 @@ import org.reteget.core.IndexMatcher;
 import org.reteget.core.PresetItem;
 import org.reteget.core.SettingsBundle;
 import org.reteget.core.TlsHelper;
+import org.reteget.core.TlsPins;
 import org.reteget.core.UrlTemplate;
 import org.reteget.core.ssh.SshConfig;
 
@@ -95,6 +96,7 @@ public class MainActivity extends Activity {
     // Bottom presets section
     private Button btnAddPreset;
     private SshUi sshUi;
+    private boolean checkedStartupQuestions;
     /** The key chosen for the sftp:// address in the URL bar; empty for password only. */
     private String selectedSshKey = "";
     private BrowseUi browseUi;
@@ -355,6 +357,12 @@ public class MainActivity extends Activity {
                 });
             }
         });
+        findViewById(R.id.btn_trusted_servers).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sshUi.manageTrusted();
+            }
+        });
         txtNoPresets = (TextView) findViewById(R.id.txt_no_presets);
         layoutPresetsList = (LinearLayout) findViewById(R.id.layout_presets_list);
         layoutPresetBatch = (LinearLayout) findViewById(R.id.layout_preset_batch);
@@ -531,6 +539,18 @@ public class MainActivity extends Activity {
                                 downloadLatest(item);
                             }
                         });
+                    }
+                });
+            }
+
+            final String browseUrl = item.browseUrl();
+            if (browseUrl != null) {
+                View browseBtn = row.findViewById(R.id.btn_preset_browse);
+                browseBtn.setVisibility(View.VISIBLE);
+                browseBtn.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        browseUi.open(browseUrl, isSftp(browseUrl) ? item.sshKey : null);
                     }
                 });
             }
@@ -850,7 +870,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private SettingsBundle currentSettings() {
+    private SettingsBundle currentSettings(boolean includeTlsPins) {
         SettingsBundle b = new SettingsBundle();
         try {
             b.appVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -861,6 +881,7 @@ public class MainActivity extends Activity {
         b.autoUpgrade = chkAutoUpgrade.isChecked();
         b.presets.addAll(presetList);
         b.knownHosts = SshConfig.knownHosts().export();
+        if (includeTlsPins) b.tlsPins = TlsPins.get().export();
         SharedPreferences sp = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         for (Map.Entry<String, ?> e : sp.getAll().entrySet()) {
             if (e.getKey().startsWith("sig_fp_") && e.getValue() instanceof String) {
@@ -872,7 +893,34 @@ public class MainActivity extends Activity {
     }
 
     private void exportSettings() {
-        final String text = currentSettings().write();
+        int certCount = TlsPins.get().all().size();
+        if (certCount == 0) {
+            writeExport(false);
+            return;
+        }
+        final CheckBox chkCerts = new CheckBox(this);
+        chkCerts.setText(getString(R.string.settings_export_include_certs, certCount));
+        chkCerts.setChecked(true);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, pad / 2, pad, pad / 2);
+        box.addView(chkCerts);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.settings_export_title)
+                .setView(box)
+                .setPositiveButton(R.string.btn_export, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        writeExport(chkCerts.isChecked());
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void writeExport(boolean includeTlsPins) {
+        final String text = currentSettings(includeTlsPins).write();
         String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US)
                 .format(new java.util.Date());
         File file = new File(chooseDownloadDir(), SettingsBundle.FILE_PREFIX + "-" + stamp + SettingsBundle.FILE_SUFFIX);
@@ -983,6 +1031,10 @@ public class MainActivity extends Activity {
         final SettingsBundle.Merge merge = SettingsBundle.mergePresets(presetList, b.presets);
         StringBuilder msg = new StringBuilder(getString(R.string.settings_import_confirm,
                 b.presets.size(), merge.added, merge.updated, b.signers.size()));
+        int certCount = countNonEmptyLines(b.tlsPins);
+        if (certCount > 0) {
+            msg.append(getString(R.string.settings_import_confirm_certs, certCount));
+        }
         if (!b.complaints.isEmpty()) {
             msg.append("\n\n");
             for (int i = 0; i < b.complaints.size() && i < 8; i++) msg.append("• ").append(b.complaints.get(i)).append('\n');
@@ -1022,9 +1074,19 @@ public class MainActivity extends Activity {
             }
         }
         ed.commit();
-        // The same rule for SSH host keys: only hosts this phone has no record of are added.
+        // The same rule for SSH host keys and TLS pins: only servers this phone has no record of are added.
         SshConfig.knownHosts().importMissing(b.knownHosts);
+        TlsPins.get().importMissing(b.tlsPins);
         Toast.makeText(this, R.string.settings_imported, Toast.LENGTH_SHORT).show();
+    }
+
+    private static int countNonEmptyLines(String text) {
+        if (text == null || text.length() == 0) return 0;
+        int n = 0;
+        for (String line : text.split("\n")) {
+            if (line.trim().length() > 0) n++;
+        }
+        return n;
     }
 
     @SuppressWarnings("deprecation")
@@ -1812,6 +1874,24 @@ public class MainActivity extends Activity {
         if (t == null || t.state != DownloadTask.State.FAILED || t.ask == null || !hasWindowFocus() || isFinishing()) return;
         if (!sAsked.add(t.id + "|" + t.ask)) return;
         answerQuestion(t);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && !checkedStartupQuestions && sQueue != null) {
+            checkedStartupQuestions = true;
+            askNextWaiting();
+        }
+    }
+
+    private void askNextWaiting() {
+        for (DownloadTask t : sQueue.snapshot()) {
+            if (t.state == DownloadTask.State.FAILED && t.ask != null && !sAsked.contains(t.id + "|" + t.ask)) {
+                askIfWaiting(t);
+                break;
+            }
+        }
     }
 
     private View buildQueueRow(final DownloadTask t) {

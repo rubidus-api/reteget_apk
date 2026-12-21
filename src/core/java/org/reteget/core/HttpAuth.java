@@ -225,6 +225,58 @@ public final class HttpAuth {
     }
 
     private static final SecureRandom RANDOM = new SecureRandom();
+    /** In-memory credentials entered in the 401 dialog, keyed by origin; never persisted or exported. */
+    private static final Map<String, Credentials> SESSION_CREDENTIALS = new HashMap<String, Credentials>();
+
+    public static synchronized void putSessionCredentials(String origin, String user, String password) {
+        if (origin == null || origin.length() == 0) return;
+        SESSION_CREDENTIALS.put(origin.toLowerCase(Locale.US),
+                new Credentials(user == null ? "" : user, password == null ? "" : password));
+    }
+
+    public static synchronized Credentials getSessionCredentials(String origin) {
+        if (origin == null || origin.length() == 0) return null;
+        return SESSION_CREDENTIALS.get(origin.toLowerCase(Locale.US));
+    }
+
+    public static synchronized void removeSessionCredentials(String origin) {
+        if (origin == null || origin.length() == 0) return;
+        SESSION_CREDENTIALS.remove(origin.toLowerCase(Locale.US));
+    }
+
+    public static synchronized void clearSessionCredentials() {
+        SESSION_CREDENTIALS.clear();
+    }
+
+    /** True when at least one challenge uses a supported scheme (Basic or Digest). */
+    public static boolean hasSupportedChallenge(List<String> wwwAuthenticate) {
+        for (Challenge ch : parseChallenges(wwwAuthenticate)) {
+            if (rank(ch) > 0) return true;
+        }
+        return false;
+    }
+
+    /** True when supported challenges exist and none of them is Digest. */
+    public static boolean isBasicOnly(List<String> wwwAuthenticate) {
+        boolean any = false;
+        for (Challenge ch : parseChallenges(wwwAuthenticate)) {
+            int r = rank(ch);
+            if (r >= 2) return false;
+            if (r == 1) any = true;
+        }
+        return any;
+    }
+
+    /** First non-empty realm among supported challenges, or an empty string. */
+    public static String realmOf(List<String> wwwAuthenticate) {
+        for (Challenge ch : parseChallenges(wwwAuthenticate)) {
+            if (rank(ch) > 0) {
+                String realm = ch.param("realm");
+                if (realm != null && realm.trim().length() > 0) return realm.trim();
+            }
+        }
+        return "";
+    }
 
     /**
      * The Authorization value for a GET of {@code requestTarget} answering the challenges, or null
@@ -232,9 +284,14 @@ public final class HttpAuth {
      * SHA-256 to MD5.
      */
     public static Answer answer(List<String> wwwAuthenticate, Credentials c, String requestTarget) {
+        return answer(wwwAuthenticate, c, "GET", requestTarget);
+    }
+
+    /** Same as above, for an explicit HTTP method (e.g. {@code PROPFIND} for WebDAV). */
+    public static Answer answer(List<String> wwwAuthenticate, Credentials c, String method, String requestTarget) {
         byte[] r = new byte[16];
         RANDOM.nextBytes(r);
-        return answer(parseChallenges(wwwAuthenticate), c, "GET", requestTarget, hex(r));
+        return answer(parseChallenges(wwwAuthenticate), c, method, requestTarget, hex(r));
     }
 
     static Answer answer(List<Challenge> challenges, Credentials c, String method, String uri, String cnonce) {

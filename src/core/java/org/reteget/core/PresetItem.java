@@ -79,6 +79,48 @@ public class PresetItem {
         return index != null && index.trim().length() > 0;
     }
 
+    /**
+     * Folder URL to open in {@code BrowseUi} for this preset, or null when the preset is not
+     * meaningfully browseable (e.g. GitHub Releases API or release asset download URLs).
+     */
+    public String browseUrl() {
+        if (hasIndex()) {
+            String idx = index.trim();
+            if (isBrowseableScheme(idx) && !idx.toLowerCase(Locale.US).contains("api.github.com/")) {
+                String clean = stripPlaceholder(idx);
+                return clean == null ? null : Listings.folderOf(clean);
+            }
+            return null;
+        }
+        String u = url == null ? "" : url.trim();
+        String lower = u.toLowerCase(Locale.US);
+        if (isBrowseableScheme(lower) && !(lower.contains("github.com/") && lower.contains("/releases/download/"))) {
+            String clean = stripPlaceholder(u);
+            return clean == null ? null : Listings.folderOf(clean);
+        }
+        return null;
+    }
+
+    private static boolean isBrowseableScheme(String s) {
+        String l = s.toLowerCase(Locale.US);
+        return l.startsWith("sftp://") || l.startsWith("ftp://") || l.startsWith("ftpes://")
+                || l.startsWith("ftps://") || l.startsWith("http://") || l.startsWith("https://");
+    }
+
+    private static String stripPlaceholder(String s) {
+        int brace = s.indexOf('{');
+        int star = s.indexOf('*');
+        int cut = -1;
+        if (brace >= 0 && star >= 0) cut = Math.min(brace, star);
+        else if (brace >= 0) cut = brace;
+        else if (star >= 0) cut = star;
+        if (cut < 0) return s;
+        int scheme = s.indexOf("://");
+        int minHostEnd = scheme >= 0 ? scheme + 4 : 0;
+        if (cut < minHostEnd) return null;
+        return s.substring(0, cut);
+    }
+
     public boolean hasMetadata() {
         return (lastFileName != null && !lastFileName.trim().isEmpty())
                 || (lastVersion != null && !lastVersion.trim().isEmpty())
@@ -279,7 +321,7 @@ public class PresetItem {
     }
 
     /** Version of the built-in preset list; raising it merges the defaults again on upgrade. */
-    public static final int DEFAULTS_VERSION = 10;
+    public static final int DEFAULTS_VERSION = 11;
 
     /** URL prefix shared by every built-in preset (the rete series on GitHub Releases). */
     public static final String RETE_RELEASES = "https://github.com/rubidus-api/";
@@ -295,27 +337,33 @@ public class PresetItem {
         java.util.List<PresetItem> list = new java.util.ArrayList<PresetItem>();
         list.add(rete("ReteGet", "reteget_apk",
                 "reteget_apk/releases/download/v{1}/reteget-{1}.apk",
-                "reteget-0.6.3.apk", -1, "0.6.3", 0L, "",
+                "reteget-0.7.0.apk", -1, "0.7.0", 0L, "",
                 "9F:98:92:2B:44:4F:3C:51:88:D7:F7:8C:F7:3C:4C:F8:36:0B:DB:B3:98:89:7C:3A:25:58:BF:28:DB:A6:4D:52",
                 "ReteGet"));
         list.add(rete("ReteClock", "reteclock_apk",
                 "reteclock_apk/releases/download/v{1}/reteclock-{1}.apk",
-                "reteclock-0.51.0.apk", 612580, "0.51.0", 1790304417000L,
-                "169cc7dd5bfa25fc175873a6d05342147ce9b46e3ef4595d6db98e3a574d84f8",
+                "reteclock-0.66.0.apk", 739988, "0.66.0", 1796296493000L,
+                "a916bef49de53fa4a035756d8d304a726db249a7162cda3598fc9a7b973ba876",
                 "90:44:6B:52:80:AA:4C:E3:4B:FE:8B:33:25:2E:F6:BE:90:2C:74:4D:4F:5A:F2:03:A5:99:5A:4B:BD:4C:64:1D",
                 "reteclock"));
         list.add(rete("ReteKey (Android 4.0+)", "retekey_apk",
                 "retekey_apk/releases/download/v{1}/retekey-{1}-legacy.apk",
-                "retekey-0.2.0-legacy.apk", 573025, "0.2.0", 1790308592000L,
-                "a53d0b460fe20838dbdc272e2b8173a521dfe0360dcf550284ed1ce10781ccf7",
+                "retekey-0.2.16-legacy.apk", 601103, "0.2.16", 1796307569000L,
+                "1cdcb8065c05e79878630ea41eaaad79333443d7b25c50a939c3e12e4c6be9fb",
                 "9E:DF:10:F8:08:8E:6E:EE:CE:98:31:68:7F:DE:92:DC:B7:37:C7:74:F1:D3:9E:C3:7C:59:69:05:AE:02:0C:35",
                 "ReteKey"));
         list.add(rete("ReteKey (Android 9+)", "retekey_apk",
                 "retekey_apk/releases/download/v{1}/retekey-{1}.apk",
-                "retekey-0.2.0.apk", 713865, "0.2.0", 1790308592000L,
-                "9d63f8df6e8683241c781a68d2d88be095f9784e5171c002e46b303a9ffc5b16",
+                "retekey-0.2.16.apk", 766801, "0.2.16", 1796307569000L,
+                "e707ac957b0c74dd6864c336866ed8a6432f45188b6ef1aa167f606494febb74",
                 "9E:DF:10:F8:08:8E:6E:EE:CE:98:31:68:7F:DE:92:DC:B7:37:C7:74:F1:D3:9E:C3:7C:59:69:05:AE:02:0C:35",
                 "ReteKey"));
+        list.add(rete("ReteSpice", "retespice_apk",
+                "retespice_apk/releases/download/v{1}/retespice-{1}.apk",
+                "retespice-0.1.0.apk", 250404, "0.1.0", 1797851217000L,
+                "a6f332d6e242541c79b47a70e8cb6569d089b9cbfa418a949acdb4dc83ae4269",
+                "5B:22:4A:F0:6A:76:2B:E7:91:ED:4E:B5:CE:0A:83:4A:E3:ED:1D:F4:4B:A9:C7:0F:19:CC:6E:41:10:0E:98:8E",
+                "ReteSpice"));
         return list;
     }
 
@@ -351,7 +399,8 @@ public class PresetItem {
     static boolean isBuiltIn(PresetItem p) {
         String u = p.url == null ? "" : p.url;
         return u.startsWith(RETE_RELEASES) && u.contains("{1}")
-                && (u.contains("/reteget_apk/") || u.contains("/reteclock_apk/") || u.contains("/retekey_apk/"));
+                && (u.contains("/reteget_apk/") || u.contains("/reteclock_apk/")
+                        || u.contains("/retekey_apk/") || u.contains("/retespice_apk/"));
     }
 
     @Override

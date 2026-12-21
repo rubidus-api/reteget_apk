@@ -150,6 +150,9 @@ public final class Listings {
     }
 
     private static final String MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec";
+    private static final Pattern LIST_TOTAL = Pattern.compile("^total\\s+\\d+$", Pattern.CASE_INSENSITIVE);
+    /** Most unparseable LIST lines kept for display. */
+    public static final int MAX_UNPARSED = 200;
     private static final Pattern UNIX_LIST = Pattern.compile(
             "^([-dlDL])[-rwxsStTlL]{9}\\S*\\s+.*?(\\d+)\\s+(\\w{3})\\s+(\\d{1,2})\\s+(\\d{1,2}:\\d{2}|\\d{4})\\s(.+)$");
     private static final Pattern WINDOWS_LIST = Pattern.compile(
@@ -162,22 +165,34 @@ public final class Listings {
      * @param now the time to complete Unix dates without a year with (they are within the last year)
      */
     public static List<RemoteEntry> parseList(String text, String folderUrl, long now) throws java.io.IOException {
+        return parseList(text, folderUrl, now, null);
+    }
+
+    /**
+     * As {@link #parseList(String, String, long)}, optionally collecting non-empty lines (other
+     * than Unix {@code total N} headers and benign {@code .}/{@code ..}) that could not be parsed.
+     */
+    public static List<RemoteEntry> parseList(String text, String folderUrl, long now, List<String> unparsedOut)
+            throws java.io.IOException {
         List<RemoteEntry> out = new ArrayList<RemoteEntry>();
         Set<String> seen = new HashSet<String>();
         for (String line : text.split("\r?\n")) {
+            String trimmed = line.trim();
+            if (trimmed.length() == 0 || LIST_TOTAL.matcher(trimmed).matches()) continue;
             Matcher m = UNIX_LIST.matcher(line);
             if (m.matches()) {
                 int month = MONTHS.indexOf(m.group(3).toLowerCase(Locale.US));
-                if (month < 0 || month % 4 != 0) continue;
-                char type = Character.toLowerCase(m.group(1).charAt(0));
-                String name = m.group(6);
-                if (type == 'l') {
-                    int arrow = name.indexOf(" -> ");
-                    if (arrow > 0) name = name.substring(0, arrow);
+                if (month >= 0 && month % 4 == 0) {
+                    char type = Character.toLowerCase(m.group(1).charAt(0));
+                    String name = m.group(6);
+                    if (type == 'l') {
+                        int arrow = name.indexOf(" -> ");
+                        if (arrow > 0) name = name.substring(0, arrow);
+                    }
+                    add(out, seen, folderUrl, name, type == 'd', parseLong(m.group(2)),
+                            unixTime(month / 4, Integer.parseInt(m.group(4)), m.group(5), now));
+                    continue;
                 }
-                add(out, seen, folderUrl, name, type == 'd', parseLong(m.group(2)),
-                        unixTime(month / 4, Integer.parseInt(m.group(4)), m.group(5), now));
-                continue;
             }
             m = WINDOWS_LIST.matcher(line);
             if (m.matches()) {
@@ -191,6 +206,10 @@ public final class Listings {
                 c.set(year, Integer.parseInt(m.group(1)) - 1, Integer.parseInt(m.group(2)), hour, Integer.parseInt(m.group(5)));
                 boolean dir = m.group(7).equals("<DIR>");
                 add(out, seen, folderUrl, m.group(8), dir, dir ? -1 : parseLong(m.group(7)), c.getTimeInMillis());
+                continue;
+            }
+            if (unparsedOut != null && unparsedOut.size() < MAX_UNPARSED) {
+                unparsedOut.add(trimmed);
             }
         }
         return out;

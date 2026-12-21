@@ -43,6 +43,7 @@ public final class TestFtpServer implements Runnable {
     public boolean brokenMlsd;
     /** LIST lines: "unix" or "windows". */
     public String listStyle = "unix";
+    public String extraListLine;
     public final List<String> directories = new ArrayList<String>();
     public String user = "user";
     public String password = "pw";
@@ -319,6 +320,7 @@ public final class TestFtpServer implements Runnable {
                     sb.append("01-02-26  03:04PM       ").append(d ? "<DIR>         " : String.valueOf(size)).append(" ").append(n).append("\r\n");
                 }
             }
+            if (extraListLine != null && !mlsd) sb.append(extraListLine).append("\r\n");
             sendData(sb.toString().getBytes("UTF-8"));
         }
 

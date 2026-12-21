@@ -21,9 +21,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import org.reteget.core.BrowseSelection;
 import org.reteget.core.DownloadEngine;
 import org.reteget.core.DownloadTask;
 import org.reteget.core.HttpAuth;
@@ -60,6 +59,10 @@ final class BrowseUi {
     private final Host host;
     /** http origins the user let a listing be redirected to, for this run of the app. */
     private String allowHttp;
+    /** Checked entries kept across folder navigation during one browse session. */
+    private final BrowseSelection selection = new BrowseSelection();
+    /** Optional SSH key override when browsing from a saved preset. */
+    private String sessionSshKey;
 
     BrowseUi(MainActivity activity, SshUi sshUi, Host host) {
         this.a = activity;
@@ -69,11 +72,22 @@ final class BrowseUi {
 
     /** Opens the folder of {@code url} (the folder itself when it ends in '/'). */
     void open(String url) {
+        open(url, null);
+    }
+
+    /** Opens the folder of {@code url} using {@code sshKeyOverride} for sftp:// when non-null. */
+    void open(String url, String sshKeyOverride) {
         if (url == null || url.trim().length() == 0) {
             Toast.makeText(a, R.string.toast_url_empty, Toast.LENGTH_SHORT).show();
             return;
         }
+        selection.clear();
+        sessionSshKey = sshKeyOverride;
         load(Listings.folderOf(url.trim()));
+    }
+
+    private String effectiveSshKey() {
+        return sessionSshKey != null ? sessionSshKey : host.sshKey();
     }
 
     private DownloadEngine engine() {
@@ -85,13 +99,13 @@ final class BrowseUi {
     // --- reading a folder ---
 
     private interface Loaded {
-        void done(List<RemoteEntry> entries);
+        void done(List<RemoteEntry> entries, List<String> unparsed);
     }
 
     private void load(final String folder) {
         read(folder, new Loaded() {
-            public void done(List<RemoteEntry> entries) {
-                show(folder, entries);
+            public void done(List<RemoteEntry> entries, List<String> unparsed) {
+                show(folder, entries, unparsed);
             }
         });
     }
@@ -108,15 +122,18 @@ final class BrowseUi {
         new Thread(new Runnable() {
             public void run() {
                 List<RemoteEntry> got = null;
+                List<String> bad = Collections.emptyList();
                 IOException error = null;
                 try {
-                    got = e.list(folder, host.insecure(), Listings.folderOf(folder).toLowerCase().startsWith("sftp://") ? host.sshKey() : null);
+                    got = e.list(folder, host.insecure(), Listings.folderOf(folder).toLowerCase().startsWith("sftp://") ? effectiveSshKey() : null);
+                    bad = e.getLastUnparsedLines();
                 } catch (IOException ex) {
                     error = ex;
                 } catch (RuntimeException ex) {
                     error = new IOException(String.valueOf(ex.getMessage()), ex);
                 }
                 final List<RemoteEntry> entries = got;
+                final List<String> unparsed = bad;
                 final IOException err = error;
                 a.runOnUiThread(new Runnable() {
                     public void run() {
@@ -126,7 +143,7 @@ final class BrowseUi {
                         }
                         if (a.isFinishing() || e.isCancelled()) return;
                         if (err == null) {
-                            then.done(entries);
+                            then.done(entries, unparsed);
                         } else {
                             failed(err, new Runnable() {
                                 public void run() {
@@ -178,9 +195,8 @@ final class BrowseUi {
         });
     }
 
-    private void show(final String folder, final List<RemoteEntry> entries) {
+    private void show(final String folder, final List<RemoteEntry> entries, final List<String> unparsed) {
         sort(entries);
-        final Set<RemoteEntry> checked = new HashSet<RemoteEntry>();
         AlertDialog.Builder b = new AlertDialog.Builder(a);
         final Context c = Build.VERSION.SDK_INT >= 11 ? b.getContext() : a;
         final boolean old = Build.VERSION.SDK_INT < 11;
@@ -196,6 +212,19 @@ final class BrowseUi {
         path.setPadding(pad * 2, pad, pad * 2, pad);
         if (old) path.setTextColor(LABEL);
         box.addView(path);
+        if (unparsed != null && !unparsed.isEmpty()) {
+            TextView warn = new TextView(c);
+            warn.setText(a.getString(R.string.browse_unparsed_banner, unparsed.size()));
+            warn.setTextSize(11);
+            warn.setTextColor(0xFFD84315);
+            warn.setPadding(pad * 2, 0, pad * 2, pad);
+            warn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    showUnparsed(unparsed);
+                }
+            });
+            box.addView(warn);
+        }
         if (entries.isEmpty()) {
             TextView empty = new TextView(c);
             empty.setText(R.string.browse_empty);
@@ -220,11 +249,11 @@ final class BrowseUi {
             public View getView(int i, View reuse, ViewGroup parentView) {
                 Row row = reuse instanceof Row ? (Row) reuse : new Row(c, old, pad);
                 final RemoteEntry e = entries.get(i);
-                row.bind(e, checked.contains(e), describe(e));
+                row.bind(e, selection.contains(e), describe(e));
                 row.check.setOnClickListener(new View.OnClickListener() {
                     public void onClick(View v) {
-                        if (((CheckBox) v).isChecked()) checked.add(e); else checked.remove(e);
-                        updateButton(dialog[0], checked.size());
+                        selection.set(e, ((CheckBox) v).isChecked());
+                        updateButton(dialog[0], selection.size());
                     }
                 });
                 return row;
@@ -238,9 +267,9 @@ final class BrowseUi {
                     dialog[0].dismiss();
                     load(e.url);
                 } else {
-                    if (!checked.add(e)) checked.remove(e);
+                    selection.toggle(e);
                     adapter.notifyDataSetChanged();
-                    updateButton(dialog[0], checked.size());
+                    updateButton(dialog[0], selection.size());
                 }
             }
         });
@@ -248,11 +277,9 @@ final class BrowseUi {
 
         b.setTitle(R.string.browse_title)
                 .setView(box)
-                .setPositiveButton(a.getString(R.string.browse_download, 0), new DialogInterface.OnClickListener() {
+                .setPositiveButton(a.getString(R.string.browse_download, selection.size()), new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
-                        List<RemoteEntry> picked = new ArrayList<RemoteEntry>();
-                        for (RemoteEntry e : entries) if (checked.contains(e)) picked.add(e);
-                        collect(picked);
+                        collect(selection.effectiveEntries());
                     }
                 })
                 .setNegativeButton(R.string.browse_close, null);
@@ -266,10 +293,30 @@ final class BrowseUi {
         dialog[0] = b.create();
         dialog[0].setOnShowListener(new DialogInterface.OnShowListener() {
             public void onShow(DialogInterface d) {
-                updateButton(dialog[0], 0);
+                updateButton(dialog[0], selection.size());
             }
         });
         dialog[0].show();
+    }
+
+    private void showUnparsed(List<String> unparsed) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < unparsed.size(); i++) {
+            if (i > 0) sb.append('\n');
+            sb.append(unparsed.get(i));
+        }
+        final String raw = sb.toString();
+        new AlertDialog.Builder(a)
+                .setTitle(R.string.browse_unparsed_title)
+                .setMessage(raw)
+                .setPositiveButton(R.string.ssh_copy, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        a.copyToClipboard(raw);
+                        Toast.makeText(a, R.string.browse_unparsed_copied, Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(R.string.browse_close, null)
+                .show();
     }
 
     private void updateButton(AlertDialog d, int n) {
@@ -369,7 +416,7 @@ final class BrowseUi {
                         public List<RemoteEntry> list(String folderUrl) throws IOException {
                             DownloadEngine e = engine();
                             current[0] = e;
-                            return e.list(folderUrl, host.insecure(), folderUrl.toLowerCase().startsWith("sftp://") ? host.sshKey() : null);
+                            return e.list(folderUrl, host.insecure(), folderUrl.toLowerCase().startsWith("sftp://") ? effectiveSshKey() : null);
                         }
                     }, new RemoteWalker.Progress() {
                         public boolean listing(String folderUrl, final int filesSoFar) {

@@ -251,7 +251,121 @@ def write(image, path):
     print("wrote", os.path.relpath(path, ROOT))
 
 
+SVG_PATH = os.path.join(ROOT, "docs", "assets", "icon.svg")
+
+
+def _find_font_path(candidates):
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    raise SystemExit("no usable TTF font found; install the DejaVu fonts")
+
+
+def _fmt(v):
+    return ("%.2f" % v).rstrip("0").rstrip(".")
+
+
+def write_svg(path):
+    """Pure-vector 512x512 SVG icon (DS-R8, DS-G13, DS-M5) with outlined RETE glyphs."""
+    from fontTools.pens.boundsPen import BoundsPen
+    from fontTools.pens.svgPathPen import SVGPathPen
+    from fontTools.pens.transformPen import TransformPen
+    from fontTools.ttLib import TTFont
+
+    side = 512.0
+    plate_hex = "#%02x%02x%02x" % PLATE[:3]
+    letter_hex = "#%02x%02x%02x" % LETTERING[:3]
+    rx = side * PLATE_RADIUS
+
+    tt = TTFont(_find_font_path(BOLD_FONT_CANDIDATES))
+    glyph_set = tt.getGlyphSet()
+    cmap = tt.getBestCmap()
+    hmtx = tt["hmtx"]
+    upem = float(tt["head"].unitsPerEm)
+    tracking_u = TRACKING * upem
+
+    placements = []
+    cursor_x = 0.0
+    for i, ch in enumerate(WORDMARK):
+        gname = cmap[ord(ch)]
+        placements.append((gname, cursor_x))
+        adv = float(hmtx[gname][0])
+        cursor_x += adv + (tracking_u if i < len(WORDMARK) - 1 else 0.0)
+
+    bounds_pen = BoundsPen(glyph_set)
+    for gname, ox in placements:
+        glyph_set[gname].draw(TransformPen(bounds_pen, (1.0, 0.0, 0.0, 1.0, ox, 0.0)))
+    min_x, min_y, max_x, max_y = bounds_pen.bounds
+    bw = max_x - min_x
+    bh = max_y - min_y
+
+    wx1, wy1, wx2, wy2 = [side * v for v in WORD_BOX]
+    scale = min((wx2 - wx1) / bw, (wy2 - wy1) / bh)
+    tx = wx1 + ((wx2 - wx1) - bw * scale) / 2.0 - min_x * scale
+    ty = wy1 + ((wy2 - wy1) - bh * scale) / 2.0 + max_y * scale
+
+    parts = []
+    for gname, ox in placements:
+        svg_pen = SVGPathPen(glyph_set)
+        glyph_set[gname].draw(TransformPen(svg_pen, (scale, 0.0, 0.0, -scale, tx + ox * scale, ty)))
+        cmd = svg_pen.getCommands()
+        if cmd:
+            parts.append(cmd)
+    word_d = " ".join(parts)
+
+    x, y, x2, y2 = [side * v for v in PICTURE_BOX]
+    h = y2 - y
+    cx = (x + x2) / 2.0
+    stroke = h * 0.15
+    head_half = h * 0.30
+    head_top = y + h * 0.36
+    tip = y + h * 0.70
+    shaft_half = stroke / 2.0
+    pts = [
+        (cx - shaft_half, y),
+        (cx + shaft_half, y),
+        (cx + shaft_half, head_top),
+        (cx + head_half, head_top),
+        (cx, tip),
+        (cx - head_half, head_top),
+        (cx - shaft_half, head_top),
+    ]
+    pts_str = " ".join("%s,%s" % (_fmt(px), _fmt(py)) for px, py in pts)
+
+    tray_half = h * 0.52
+    floor_bottom = y2
+    floor_top = y2 - stroke
+    wall_top = y2 - h * 0.30
+    wall_h = floor_bottom - wall_top
+
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">\n'
+        '  <rect width="512" height="512" rx="%s" fill="%s"/>\n'
+        '  <path d="%s" fill="%s"/>\n'
+        '  <polygon points="%s" fill="%s"/>\n'
+        '  <rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>\n'
+        '  <rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>\n'
+        '  <rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>\n'
+        '</svg>\n'
+    ) % (
+        _fmt(rx), plate_hex,
+        word_d, letter_hex,
+        pts_str, letter_hex,
+        _fmt(cx - tray_half), _fmt(floor_top), _fmt(tray_half * 2.0), _fmt(stroke), letter_hex,
+        _fmt(cx - tray_half), _fmt(wall_top), _fmt(stroke), _fmt(wall_h), letter_hex,
+        _fmt(cx + tray_half - stroke), _fmt(wall_top), _fmt(stroke), _fmt(wall_h), letter_hex,
+    )
+
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(svg)
+    print("wrote", os.path.relpath(path, ROOT))
+
+
 def main():
+    if "--svg-only" in sys.argv[1:]:
+        write_svg(SVG_PATH)
+        return 0
     for density, size in DENSITIES.items():
         write(render(size), os.path.join(RES, "drawable-" + density, "ic_launcher.png"))
     for density, size in ADAPTIVE_DENSITIES.items():
@@ -262,6 +376,7 @@ def main():
     write(render_feature_graphic(), os.path.join(FASTLANE, "featureGraphic.png"))
     write(render(README_SIZE), os.path.join(README_DIR, "icon.png"))
     write(render_themed_preview(README_SIZE), os.path.join(README_DIR, "icon-monochrome.png"))
+    write_svg(SVG_PATH)
     for density, size in CHECK_DENSITIES.items():
         d = os.path.join(RES, "drawable-" + density)
         for checked in (False, True):

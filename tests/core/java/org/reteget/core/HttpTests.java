@@ -55,9 +55,11 @@ public final class HttpTests {
             testDigestAuth(p, ownSocket, null);
             testWrongPassword(p, ownSocket);
             testNoCredentials(p, ownSocket);
+            testInteractiveAuth(p, ownSocket);
             testCredentialsStayWithOrigin(p, ownSocket);
             testHttpsToHttpRedirect(p, ownSocket);
         }
+        testHttpsCertPinning();
         testResponseLimits();
         testQueueHasActive();
         testQueueRedirectAnswer();
@@ -794,12 +796,180 @@ public final class HttpTests {
             Recorder rec = new Recorder();
             engine().execute(s.url("/f"), tempDir(), false, false, own, null, rec);
             check(p + "401 without credentials: hint", rec.error != null
+                    && rec.error instanceof HttpAuthQuestion
                     && rec.error.getMessage().contains("needs a user name and password"));
             checkEq(p + "401 without credentials: one request", 1, s.requests.size());
         } catch (Exception e) {
             check(p + "no credentials: " + e, false);
         } finally {
             if (s != null) s.close();
+        }
+    }
+
+    private static void testInteractiveAuth(String p, boolean own) {
+        Server basic = null;
+        Server digest = null;
+        Server bearer = null;
+        try {
+            final byte[] body = "secret payload".getBytes("UTF-8");
+            basic = new Server(new Handler() {
+                public void handle(int n, Request r, OutputStream out, Server sv) throws IOException {
+                    if ("Basic YWxpY2U6c2VjcmV0".equals(r.h("authorization"))) {
+                        respond(out, "200 OK", new String[] { "Content-Length: " + body.length }, body, 0, body.length);
+                    } else {
+                        respond(out, "401 Unauthorized", new String[] { "WWW-Authenticate: Basic realm=\"NAS\"", "Content-Length: 0" }, null, 0, 0);
+                    }
+                }
+            });
+            String bOrigin = "http://127.0.0.1:" + basic.port();
+            Recorder rec = new Recorder();
+            engine().execute(basic.url("/f"), tempDir(), false, false, own, null, rec);
+            HttpAuthQuestion q = rec.error instanceof HttpAuthQuestion ? (HttpAuthQuestion) rec.error : null;
+            check(p + "401 dialog: raises HttpAuthQuestion with realm and basicOnly",
+                    q != null && !q.failed && q.basicOnly && bOrigin.equals(q.origin) && "NAS".equals(q.realm));
+            HttpAuthQuestion back = q == null ? null : HttpAuthQuestion.fromToken(q.token());
+            check(p + "401 dialog: token round trip", back != null && back.origin.equals(bOrigin)
+                    && back.realm.equals("NAS") && back.basicOnly && !back.failed);
+
+            HttpAuth.putSessionCredentials(bOrigin, "alice", "wrong");
+            rec = new Recorder();
+            engine().execute(basic.url("/f"), tempDir(), false, false, own, null, rec);
+            HttpAuthQuestion qf = rec.error instanceof HttpAuthQuestion ? (HttpAuthQuestion) rec.error : null;
+            check(p + "401 dialog: wrong session credentials clear cache and set failed",
+                    qf != null && qf.failed && HttpAuth.getSessionCredentials(bOrigin) == null);
+
+            HttpAuth.putSessionCredentials(bOrigin, "alice", "secret");
+            rec = new Recorder();
+            engine().execute(basic.url("/f"), tempDir(), false, false, own, null, rec);
+            check(p + "401 dialog: Basic succeeds with session credentials",
+                    rec.completed != null && Arrays.equals(body, read(rec.completed)));
+
+            digest = new Server(new Handler() {
+                public void handle(int n, Request r, OutputStream out, Server sv) throws IOException {
+                    String auth = r.h("authorization");
+                    if (auth != null && auth.startsWith("Digest ") && auth.contains("username=\"alice\"")) {
+                        respond(out, "200 OK", new String[] { "Content-Length: " + body.length }, body, 0, body.length);
+                    } else {
+                        respond(out, "401 Unauthorized", new String[] {
+                                "WWW-Authenticate: Digest realm=\"Box\", nonce=\"abc\", algorithm=SHA-256, qop=\"auth\"",
+                                "Content-Length: 0" }, null, 0, 0);
+                    }
+                }
+            });
+            String dOrigin = "http://127.0.0.1:" + digest.port();
+            rec = new Recorder();
+            engine().execute(digest.url("/d"), tempDir(), false, false, own, null, rec);
+            q = rec.error instanceof HttpAuthQuestion ? (HttpAuthQuestion) rec.error : null;
+            check(p + "401 dialog: Digest challenge is not basicOnly",
+                    q != null && !q.basicOnly && "Box".equals(q.realm));
+            HttpAuth.putSessionCredentials(dOrigin, "alice", "secret");
+            rec = new Recorder();
+            engine().execute(digest.url("/d"), tempDir(), false, false, own, null, rec);
+            check(p + "401 dialog: Digest succeeds with session credentials",
+                    rec.completed != null && Arrays.equals(body, read(rec.completed)));
+
+            bearer = new Server(new Handler() {
+                public void handle(int n, Request r, OutputStream out, Server sv) throws IOException {
+                    respond(out, "401 Unauthorized", new String[] { "WWW-Authenticate: Bearer realm=\"api\"", "Content-Length: 0" }, null, 0, 0);
+                }
+            });
+            rec = new Recorder();
+            engine().execute(bearer.url("/b"), tempDir(), false, false, own, null, rec);
+            check(p + "401 dialog: unsupported scheme is not HttpAuthQuestion",
+                    rec.error != null && !(rec.error instanceof HttpAuthQuestion)
+                            && rec.error.getMessage().contains("unsupported authentication"));
+        } catch (Exception e) {
+            check(p + "interactive auth: " + e, false);
+        } finally {
+            HttpAuth.clearSessionCredentials();
+            if (basic != null) basic.close();
+            if (digest != null) digest.close();
+            if (bearer != null) bearer.close();
+        }
+    }
+
+    private static javax.net.ssl.SSLContext contextFor(File ks) throws Exception {
+        javax.net.ssl.KeyManagerFactory kmf = javax.net.ssl.KeyManagerFactory.getInstance("SunX509");
+        kmf.init(org.reteget.core.tls.TlsTests.load(ks), "changeit".toCharArray());
+        javax.net.ssl.SSLContext c = javax.net.ssl.SSLContext.getInstance("TLS");
+        c.init(kmf.getKeyManagers(), null, null);
+        return c;
+    }
+
+    private static void testHttpsCertPinning() {
+        Server s1 = null;
+        Server s2 = null;
+        try {
+            File ks1 = org.reteget.core.tls.TlsTests.keystore("https-pin-1", "-keyalg EC -groupname secp256r1", "dns:localhost,ip:127.0.0.1");
+            File ks2 = org.reteget.core.tls.TlsTests.keystore("https-pin-2", "-keyalg EC -groupname secp256r1", "dns:localhost,ip:127.0.0.1");
+            if (ks1 == null || ks2 == null) {
+                System.out.println("  SKIP: keytool is missing; https pinning tests not run");
+                return;
+            }
+            final byte[] body = "pinned https ok".getBytes("UTF-8");
+            Handler okHandler = new Handler() {
+                public void handle(int n, Request r, OutputStream out, Server sv) throws IOException {
+                    respond(out, "200 OK", new String[] { "Content-Length: " + body.length }, body, 0, body.length);
+                }
+            };
+            s1 = new Server(okHandler, contextFor(ks1));
+            String httpsKey = TlsPins.key("https", "127.0.0.1", s1.port());
+            String ftpsKey = TlsPins.key("ftps", "127.0.0.1", s1.port());
+            String url = "https://127.0.0.1:" + s1.port() + "/file";
+
+            TlsPins.set(new TlsPins(null));
+            DownloadEngine.httpsTrustManagerForTest = org.reteget.core.tls.TlsTests.trustManagerFor(ks2);
+
+            for (int own = 0; own < 2; own++) {
+                boolean ownSocket = own == 1;
+                String p = ownSocket ? "[own socket] " : "[system] ";
+                TlsPins.set(new TlsPins(null));
+
+                Recorder rec = new Recorder();
+                engine().execute(url, tempDir(), false, false, ownSocket, null, rec);
+                TlsCertQuestion q = rec.error instanceof TlsCertQuestion ? (TlsCertQuestion) rec.error : null;
+                check(p + "https pin: unknown cert asks with https:// key",
+                        q != null && TlsCertQuestion.UNKNOWN.equals(q.kind) && httpsKey.equals(q.hostPort));
+                if (q == null) continue;
+
+                // ftps:// pin on the same host:port does NOT authorize https://
+                TlsPins.get().trust(new TlsCertQuestion(TlsCertQuestion.UNKNOWN, ftpsKey, q.fingerprint, null, "test"));
+                rec = new Recorder();
+                engine().execute(url, tempDir(), false, false, ownSocket, null, rec);
+                check(p + "https pin: ftps:// pin does not satisfy https://",
+                        rec.error instanceof TlsCertQuestion);
+
+                // Trusting the https:// pin allows downloads on both paths.
+                TlsPins.get().trust(q);
+                rec = new Recorder();
+                engine().execute(url, tempDir(), false, false, ownSocket, null, rec);
+                check(p + "https pin: trusted pin downloads", rec.completed != null && Arrays.equals(body, read(rec.completed)));
+
+                // insecure=true still bypasses verification.
+                rec = new Recorder();
+                engine().execute(url, tempDir(), true, false, ownSocket, null, rec);
+                check(p + "https pin: insecure=true still bypasses", rec.completed != null && Arrays.equals(body, read(rec.completed)));
+
+                // Server changes certificate -> CHANGED question even if the new cert validates.
+                s2 = new Server(okHandler, contextFor(ks2));
+                TlsPins.set(new TlsPins(null));
+                TlsPins.get().trust(new TlsCertQuestion(TlsCertQuestion.UNKNOWN,
+                        TlsPins.key("https", "127.0.0.1", s2.port()), q.fingerprint, null, "test"));
+                rec = new Recorder();
+                engine().execute("https://127.0.0.1:" + s2.port() + "/file", tempDir(), false, false, ownSocket, null, rec);
+                TlsCertQuestion qc = rec.error instanceof TlsCertQuestion ? (TlsCertQuestion) rec.error : null;
+                check(p + "https pin: changed cert is blocked with old fingerprint",
+                        qc != null && TlsCertQuestion.CHANGED.equals(qc.kind) && q.fingerprint.equals(qc.oldFingerprint));
+                s2.close();
+                s2 = null;
+            }
+        } catch (Exception e) {
+            check("https pin: " + e, false);
+        } finally {
+            TlsPins.set(new TlsPins(null));
+            DownloadEngine.httpsTrustManagerForTest = null;
+            if (s1 != null) s1.close();
+            if (s2 != null) s2.close();
         }
     }
 

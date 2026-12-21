@@ -29,11 +29,17 @@
             android:layout_weight="1" />
 
         <!-- Actions: short words in 40dp-high touch targets, no button chrome. Latest shows only
-             for a preset with an index page. -->
+             for a preset with an index page; Browse shows only for browseable presets. -->
         <TextView
             android:id="@+id/btn_latest"
             style="@style/PresetAction"
             android:text="@string/btn_latest"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btn_preset_browse"
+            style="@style/PresetAction"
+            android:text="@string/btn_browse"
             android:visibility="gone" />
 
         <TextView

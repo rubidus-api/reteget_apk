@@ -185,7 +185,7 @@ public final class FtpEngineTests {
         TlsPins.set(new TlsPins(mem));
         DownloadEngine.ftpsTrustManagerForTest = TlsTests.trustManagerFor(ks2); // does not know ks1's certificate
         TestFtpServer s = server("explicit").start(ks1);
-        String hp = TlsPins.hostPort("127.0.0.1", s.port());
+        String hp = TlsPins.key("ftpes", "127.0.0.1", s.port());
         File dir = HttpTests.tempDir();
         HttpTests.Recorder r = get(url("ftpes", s, "user:pw", "/pub/app.apk"), dir, null);
         TlsCertQuestion q = r.error instanceof TlsCertQuestion ? (TlsCertQuestion) r.error : null;
@@ -197,6 +197,15 @@ public final class FtpEngineTests {
                 && back.hostPort.equals(hp) && back.kind.equals(q.kind));
         TlsPins.get().trust(q);
         check("the accepted certificate is on record after a reload", q.fingerprint.equals(new TlsPins(mem).get(hp)));
+        check("ftpes pin is separated from https on the same host:port",
+                new TlsPins(mem).get(TlsPins.key("https", "127.0.0.1", s.port())) == null);
+        // Legacy bare host:port record migrates as ftps://host:port.
+        Mem legacyMem = new Mem();
+        legacyMem.save("127.0.0.1:" + s.port() + " " + q.fingerprint + "\n");
+        TlsPins migrated = new TlsPins(legacyMem);
+        check("legacy bare TlsPins entry migrates to ftps://",
+                q.fingerprint.equals(migrated.get(TlsPins.key("ftps", "127.0.0.1", s.port())))
+                        && migrated.get(TlsPins.key("https", "127.0.0.1", s.port())) == null);
         DownloadEngine e = HttpTests.engine();
         r = new HttpTests.Recorder();
         e.execute(url("ftpes", s, "user:pw", "/pub/app.apk"), dir, false, false, false, null, r);

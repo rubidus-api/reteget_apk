@@ -54,6 +54,10 @@ public final class ListingTests {
             testFtpWire();
             testSftpWire();
             testHttpWire();
+            testBrowseSelectionAndDeduplication();
+            testUnparsedListLines();
+            testRealServerSamples();
+            testPresetBrowseUrl();
         } catch (Exception e) {
             check("listing tests: " + e, false);
         }
@@ -407,12 +411,170 @@ public final class ListingTests {
             checkEq("webdav: entries after a 401 and a redirect", "reteget-0.5.0.apk,My Files/,a&b€.txt", names(l));
             checkEq("webdav: entry url on the redirected folder, with the user info",
                     "http://me:pw@127.0.0.1:" + dav.port() + "/dav/pub/reteget-0.5.0.apk", find(l, "reteget-0.5.0.apk").url);
+
+            // Without URL credentials, WebDAV raises HttpAuthQuestion and works once cached in memory.
+            HttpAuthQuestion asked = null;
+            try {
+                new DownloadEngine().list("http://127.0.0.1:" + dav.port() + "/dav", false, null);
+            } catch (HttpAuthQuestion q) {
+                asked = q;
+            }
+            check("webdav: 401 without credentials raises HttpAuthQuestion",
+                    asked != null && !asked.failed && "dav".equals(asked.realm));
+            HttpAuth.putSessionCredentials("http://127.0.0.1:" + dav.port(), "me", "pw");
+            l = new DownloadEngine().list("http://127.0.0.1:" + dav.port() + "/dav", false, null);
+            checkEq("webdav: succeeds with session credentials", "reteget-0.5.0.apk,My Files/,a&b€.txt", names(l));
+
             l = new DownloadEngine().list("http://127.0.0.1:" + index.port() + "/apk/", false, null);
             checkEq("index page after PROPFIND is refused", "a.apk,d/", names(l));
             check("index page: GET after PROPFIND", index.requests.size() == 2 && index.requests.get(1).line.startsWith("GET /apk/ "));
         } finally {
+            HttpAuth.clearSessionCredentials();
             dav.close();
             index.close();
         }
+    }
+
+    private static void testBrowseSelectionAndDeduplication() throws Exception {
+        BrowseSelection sel = new BrowseSelection();
+        RemoteEntry fa1 = new RemoteEntry("a.apk", false, 10, 0, "sftp://u:p1@h/dir1/a.apk");
+        RemoteEntry fa2 = new RemoteEntry("a.apk", false, 10, 0, "sftp://u:p2@h/dir1/a.apk");
+        RemoteEntry fb = new RemoteEntry("b.apk", false, 20, 0, "sftp://u:p1@h/dir2/b.apk");
+        sel.set(fa1, true);
+        check("browse selection: matches fresh RemoteEntry with different userinfo", sel.contains(fa2));
+        sel.set(fb, true);
+        checkEq("browse selection: retains items across folders", 2, sel.size());
+        check("browse selection: toggle removes", !sel.toggle(fa2) && sel.size() == 1);
+        sel.set(fa1, true);
+
+        // Selecting a parent folder and a file inside it should only yield the parent folder.
+        RemoteEntry d1 = new RemoteEntry("dir1", true, -1, 0, "sftp://u:p1@h/dir1/");
+        sel.set(d1, true);
+        List<RemoteEntry> eff = sel.effectiveEntries();
+        checkEq("browse selection: effectiveEntries drops child covered by parent dir", 2, eff.size());
+        checkEq("browse selection: keeps sibling file and parent dir", "b.apk,dir1/", names(eff));
+
+        // RemoteWalker also deduplicates overlapping file entries even if called directly.
+        Map<String, List<RemoteEntry>> tree = new HashMap<String, List<RemoteEntry>>();
+        tree.put("sftp://u:p1@h/dir1/", Arrays.asList(fa1));
+        List<RemoteWalker.Planned> planned = RemoteWalker.plan(Arrays.asList(d1, fa1), tree(tree, new ArrayList<String>()), null);
+        checkEq("walker: deduplicates overlapping file and folder", 1, planned.size());
+    }
+
+    private static void testUnparsedListLines() throws Exception {
+        long now = 1791336162000L;
+        String text = "total 42\r\n"
+                + "\r\n"
+                + "drwxr-xr-x  2 ftp ftp 4096 Jan 01  2026 .\r\n"
+                + "drwxr-xr-x  2 ftp ftp 4096 Jan 01  2026 ..\r\n"
+                + "-rw-r--r--  1 ftp ftp  123 Oct 07 01:22 good.apk\r\n"
+                + "weird-banner-line\r\n"
+                + "2026/10/07 custom row.bin\r\n";
+        List<String> unparsed = new ArrayList<String>();
+        List<RemoteEntry> parsed = Listings.parseList(text, "ftp://h/pub/", now, unparsed);
+        checkEq("unparsed: valid entry still parsed", "good.apk", names(parsed));
+        checkEq("unparsed: ignores total, blanks, . and ..", 2, unparsed.size());
+        checkEq("unparsed: captures raw lines", "weird-banner-line", unparsed.get(0));
+
+        // Wire FTP LIST test
+        TestFtpServer s = new TestFtpServer();
+        s.mode = "plain";
+        s.supportMlsd = false;
+        s.listStyle = "unix";
+        s.extraListLine = "MYSTERY ROW 999";
+        s.files.put("/pub/app.apk", new byte[10]);
+        s.start(null);
+        try {
+            DownloadEngine e = new DownloadEngine();
+            List<RemoteEntry> l = e.list("ftp://user:pw@127.0.0.1:" + s.port() + "/pub/", false, null);
+            checkEq("ftp wire unparsed: parsed entries", "app.apk", names(l));
+            checkEq("ftp wire unparsed: captures unparseable line", 1, e.getLastUnparsedLines().size());
+            checkEq("ftp wire unparsed: exact text", "MYSTERY ROW 999", e.getLastUnparsedLines().get(0));
+        } finally {
+            s.close();
+        }
+    }
+
+    private static void testRealServerSamples() throws Exception {
+        long now = 1791336162000L;
+        // vsftpd sample with ACL '+', numeric uid/gid, and spaces in filename.
+        String vsftpd = "-rw-r--r--+    1 1000     1000        246258 Oct 07 01:22 my build 0.7.apk\r\n"
+                + "drwxr-xr-x.    3 0        0             4096 Jan 15  2026 releases\r\n";
+        List<String> u = new ArrayList<String>();
+        List<RemoteEntry> l = Listings.parseList(vsftpd, "ftp://nas/pub/", now, u);
+        checkEq("sample vsftpd: entries", "my build 0.7.apk,releases/", names(l));
+        checkEq("sample vsftpd: no unparsed lines", 0, u.size());
+
+        // ProFTPD sample with setgid/sticky bits and symlink.
+        String proftpd = "drwxrwsr-t   2 proftpd  ftpgroup      4096 Sep 20 10:15 incoming\r\n"
+                + "lrwxrwxrwx   1 proftpd  ftpgroup        12 Sep 20 10:15 current.apk -> v1.2/app.apk\r\n";
+        u.clear();
+        l = Listings.parseList(proftpd, "ftp://nas/pub/", now, u);
+        checkEq("sample proftpd: entries", "incoming/,current.apk", names(l));
+        checkEq("sample proftpd: no unparsed lines", 0, u.size());
+
+        // Nextcloud WebDAV sample with oc:/nc: prefixes and UTF-8 name.
+        String ncXml = "<?xml version=\"1.0\"?><d:multistatus xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\" xmlns:nc=\"http://nextcloud.org/ns\">"
+                + "<d:response><d:href>/remote.php/dav/files/u/Shared/</d:href><d:propstat><d:prop>"
+                + "<d:resourcetype><d:collection/></d:resourcetype><oc:size>1234</oc:size></d:prop></d:propstat></d:response>"
+                + "<d:response><d:href>/remote.php/dav/files/u/Shared/%EC%84%A4%EC%B9%98.apk</d:href><d:propstat><d:prop>"
+                + "<d:resourcetype/><d:getcontentlength>555</d:getcontentlength><nc:has-preview>false</nc:has-preview>"
+                + "</d:prop></d:propstat></d:response></d:multistatus>";
+        l = Listings.parseDav(ncXml, "https://cloud.local/remote.php/dav/files/u/Shared/");
+        checkEq("sample nextcloud: entries", "설치.apk", names(l));
+        checkEq("sample nextcloud: size", 555L, find(l, "설치.apk").size);
+
+        // Apache mod_dav Digest auth over PROPFIND (verifies method="PROPFIND" in HA2).
+        final String nonce = "davnonce1";
+        final String realm = "ApacheDAV";
+        final HttpAuth.Credentials creds = new HttpAuth.Credentials("bob", "s3cr3t");
+        final HttpAuth.Challenge ch = new HttpAuth.Challenge("digest");
+        ch.params.put("realm", realm);
+        ch.params.put("nonce", nonce);
+        ch.params.put("algorithm", "SHA-256");
+        ch.params.put("qop", "auth");
+        HttpTests.Server modDav = new HttpTests.Server(new HttpTests.Handler() {
+            public void handle(int n, HttpTests.Request r, OutputStream out, HttpTests.Server sv) throws IOException {
+                String auth = r.h("authorization");
+                if (auth == null || !auth.startsWith("Digest ")) {
+                    HttpTests.respond(out, "401 Unauthorized", new String[] {
+                            "WWW-Authenticate: Digest realm=\"" + realm + "\", nonce=\"" + nonce + "\", algorithm=SHA-256, qop=\"auth\"",
+                            "Content-Length: 0" }, null, 0, 0);
+                    return;
+                }
+                int cnIdx = auth.indexOf("cnonce=\"");
+                String cnonce = cnIdx >= 0 ? auth.substring(cnIdx + 8, auth.indexOf('"', cnIdx + 8)) : "";
+                String expected = HttpAuth.digest(ch, creds, "PROPFIND", "/dav/pub/", cnonce, 1);
+                boolean match = auth.equals(expected);
+                byte[] xml = DAV_APACHE.replace("http://nas:8080", "").getBytes("UTF-8");
+                HttpTests.respond(out, match ? "207 Multi-Status" : "401 Unauthorized",
+                        new String[] { "Content-Type: application/xml", "Content-Length: " + (match ? xml.length : 0) },
+                        match ? xml : null, 0, match ? xml.length : 0);
+            }
+        });
+        try {
+            List<RemoteEntry> dl = new DownloadEngine().list("http://bob:s3cr3t@127.0.0.1:" + modDav.port() + "/dav/pub/", false, null);
+            checkEq("sample mod_dav digest PROPFIND: entries", "reteget-0.5.0.apk,My Files/,a&b€.txt", names(dl));
+        } finally {
+            modDav.close();
+        }
+    }
+
+    private static void testPresetBrowseUrl() {
+        for (PresetItem p : PresetItem.defaults()) {
+            check("preset browseUrl: built-in " + p.name + " is null", p.browseUrl() == null);
+        }
+        PresetItem sftp = new PresetItem("NAS", "sftp://u@nas.local/apks/app-{1}.apk");
+        checkEq("preset browseUrl: sftp template", "sftp://u@nas.local/apks/", sftp.browseUrl());
+        PresetItem ftp = new PresetItem("FTP", "ftp://nas.local/pub/");
+        checkEq("preset browseUrl: ftp folder", "ftp://nas.local/pub/", ftp.browseUrl());
+        PresetItem dav = new PresetItem("DAV", "https://nas.local/dav/app-{1}.apk");
+        dav.index = "https://nas.local/dav/";
+        checkEq("preset browseUrl: non-GitHub index", "https://nas.local/dav/", dav.browseUrl());
+        PresetItem gh = new PresetItem("GH", "https://example.org/{1}.apk");
+        gh.index = "https://api.github.com/repos/owner/repo/releases?per_page=20";
+        check("preset browseUrl: GitHub API index is null", gh.browseUrl() == null);
+        PresetItem ghDirect = new PresetItem("GH2", "https://github.com/owner/repo/releases/download/v{1}/app-{1}.apk");
+        check("preset browseUrl: GitHub releases URL is null", ghDirect.browseUrl() == null);
     }
 }

@@ -1,15 +1,19 @@
 package org.reteget.core.tls;
 
 import java.math.BigInteger;
+import java.security.GeneralSecurityException;
+import java.util.Arrays;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Short-Weierstrass prime curves (y^2 = x^3 - 3x + b) used by TLS: secp256r1 and secp384r1.
+ * Short-Weierstrass prime curves (y^2 = x^3 - 3x + b) used by TLS and SSH: secp256r1 and secp384r1.
  *
- * Provides SEC1 point decoding with full validation, ECDSA verification (FIPS 186-5) and
- * P-256 ECDH. Arithmetic uses Jacobian coordinates over BigInteger. That is adequate for
- * public-value work (signature verification); for the ECDH secret scalar it is not
- * constant-time, which is why X25519 is the preferred key share and P-256 is only sent
- * when a server asks for it with HelloRetryRequest.
+ * Provides SEC1 point decoding with full validation, ECDSA verification (FIPS 186-5),
+ * deterministic ECDSA signing (RFC 6979 with HMAC-SHA256), and P-256 ECDH. For secp256r1,
+ * scalar multiplication in {@link #multiplyBase}, {@link #ecdh}, and {@link #sign} delegates to
+ * {@link P256ConstTime} (fixed 256-step Montgomery ladder, branchless CIOS field arithmetic,
+ * complete projective addition).
  */
 public final class EcCurve {
 
@@ -92,7 +96,7 @@ public final class EcCurve {
     }
 
     public Point multiplyBase(BigInteger k) {
-        return multiply(k, g);
+        return this == P256 ? P256ConstTime.multiply(k, g) : multiply(k, g);
     }
 
     /** Returns a uniformly random scalar in [1, n-1] by rejection sampling. */
@@ -113,13 +117,91 @@ public final class EcCurve {
         if (!isOnCurve(peer)) {
             throw new IllegalArgumentException("peer EC point is invalid");
         }
-        Point s = multiply(k, peer);
+        Point s = this == P256 ? P256ConstTime.multiply(k, peer) : multiply(k, peer);
         if (s == null) {
             throw new IllegalArgumentException("ECDH result is the point at infinity");
         }
         byte[] out = new byte[fieldLen];
         fixed(s.x, out, 0, fieldLen);
         return out;
+    }
+
+    /**
+     * Produces a deterministic ECDSA signature (RFC 6979 with HMAC-SHA256) over {@code digest}.
+     * Returns {@code {r, s}} in {@code [1, n-1]}.
+     */
+    public BigInteger[] sign(BigInteger privateScalar, byte[] digest) {
+        if (privateScalar == null || privateScalar.signum() <= 0 || privateScalar.compareTo(n) >= 0) {
+            throw new IllegalArgumentException("EC private scalar out of range");
+        }
+        if (this != P256) {
+            throw new IllegalArgumentException("ECDSA signing is only implemented for " + P256.name);
+        }
+        int qLen = fieldLen;
+        BigInteger z1 = new BigInteger(1, digest);
+        int excess = digest.length * 8 - n.bitLength();
+        if (excess > 0) {
+            z1 = z1.shiftRight(excess);
+        }
+        BigInteger z2 = z1.mod(n);
+        byte[] xOct = new byte[qLen];
+        byte[] hOct = new byte[qLen];
+        fixed(privateScalar, xOct, 0, qLen);
+        fixed(z2, hOct, 0, qLen);
+
+        byte[] v = new byte[32];
+        byte[] kKey = new byte[32];
+        Arrays.fill(v, (byte) 0x01);
+        try {
+            kKey = hmacSha256(kKey, v, (byte) 0x00, xOct, hOct);
+            v = hmacSha256(kKey, v);
+            kKey = hmacSha256(kKey, v, (byte) 0x01, xOct, hOct);
+            v = hmacSha256(kKey, v);
+            while (true) {
+                v = hmacSha256(kKey, v);
+                BigInteger k = new BigInteger(1, v);
+                if (k.signum() > 0 && k.compareTo(n) < 0) {
+                    Point pnt = multiplyBase(k);
+                    BigInteger r = pnt.x.mod(n);
+                    if (r.signum() != 0) {
+                        BigInteger s = k.modInverse(n).multiply(z2.add(r.multiply(privateScalar)).mod(n)).mod(n);
+                        if (s.signum() != 0) {
+                            return new BigInteger[] { r, s };
+                        }
+                    }
+                }
+                kKey = hmacSha256(kKey, v, (byte) 0x00, null, null);
+                v = hmacSha256(kKey, v);
+            }
+        } finally {
+            Arrays.fill(xOct, (byte) 0);
+            Arrays.fill(kKey, (byte) 0);
+            Arrays.fill(v, (byte) 0);
+        }
+    }
+
+    private static byte[] hmacSha256(byte[] key, byte[] v) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            return mac.doFinal(v);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static byte[] hmacSha256(byte[] key, byte[] v, byte marker, byte[] x, byte[] h) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            mac.update(v);
+            mac.update(marker);
+            if (x != null) mac.update(x);
+            if (h != null) mac.update(h);
+            return mac.doFinal();
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**

@@ -217,4 +217,30 @@
     <string name="browse_confirm">파일 %1$d개, 모두 %2$s를 받을까요? 폴더 구조는 서버와 같게 Download 폴더 안에 만듭니다.</string>
     <string name="browse_confirm_unknown">파일 %1$d개는 크기를 모릅니다.</string>
     <string name="browse_queued">파일 %1$d개를 큐에 넣었습니다</string>
+    <string name="browse_unparsed_banner">해석하지 못한 줄 %1$d개 (눌러서 보기)</string>
+    <string name="browse_unparsed_title">해석하지 못한 목록 줄</string>
+    <string name="browse_unparsed_copied">복사했습니다</string>
+    <!-- 0.7.0: 신뢰 서버 관리, HTTP 401 로그인 창, TLS 인증서 핀 선택 내보내기 -->
+    <string name="trusted_servers_button">신뢰 서버</string>
+    <string name="trusted_servers_title">신뢰 서버</string>
+    <string name="trusted_servers_empty">기록된 SSH 호스트 키나 TLS 인증서가 없습니다.</string>
+    <string name="trusted_item_ssh">SSH %1$s (%2$s)\n%3$s</string>
+    <string name="trusted_item_tls">TLS %1$s\n%2$s</string>
+    <string name="trusted_copy_fp">지문 복사</string>
+    <string name="trusted_fp_copied">지문을 복사했습니다</string>
+    <string name="trusted_remove">삭제</string>
+    <string name="trusted_remove_confirm">%1$s의 신뢰 기록을 삭제할까요? 다음 접속 시 다시 묻습니다.</string>
+    <string name="http_auth_title">로그인</string>
+    <string name="http_auth_msg">%1$s이(가) 아이디와 비밀번호를 요구합니다.</string>
+    <string name="http_auth_msg_realm">%1$s (%2$s)이(가) 아이디와 비밀번호를 요구합니다.</string>
+    <string name="http_auth_failed">이전 아이디 또는 비밀번호가 거부되었습니다.</string>
+    <string name="http_auth_cleartext_warn">경고: 평문 http의 Basic 인증은 비밀번호가 암호화되지 않고 전송됩니다.</string>
+    <string name="http_auth_user">아이디:</string>
+    <string name="http_auth_pass">비밀번호:</string>
+    <string name="http_auth_btn_signin">로그인</string>
+    <string name="http_auth_wait">대기: %1$s 로그인 필요</string>
+    <string name="http_auth_wait_failed">로그인 실패: %1$s 자격증명 다시 입력</string>
+    <string name="settings_export_title">설정 내보내기</string>
+    <string name="settings_export_include_certs">기록된 TLS 인증서 포함 (%1$d개)</string>
+    <string name="settings_import_confirm_certs">\n파일의 TLS 인증서 기록: %1$d개 (이 폰의 기존 기록은 유지).</string>
 </resources>

@@ -21,11 +21,12 @@ import org.reteget.core.tls.X25519;
  * <li>key exchange: curve25519-sha256 (RFC 8731), ecdh-sha2-nistp256 (RFC 5656),
  *     diffie-hellman-group14-sha256 (RFC 8268);</li>
  * <li>host keys: ssh-ed25519, ecdsa-sha2-nistp256, rsa-sha2-512, rsa-sha2-256;</li>
- * <li>ciphers: aes128/256-ctr with hmac-sha2-256, aes128/256-gcm@openssh.com.</li>
+ * <li>ciphers: chacha20-poly1305@openssh.com, aes128/256-ctr with hmac-sha2-256,
+ *     aes128/256-gcm@openssh.com.</li>
  * </ul>
  * Strict key exchange (kex-strict-c-v00@openssh.com) is used when the server offers it. The
- * cipher and MAC modes offered are not open to the Terrapin prefix truncation either way: GCM,
- * and encrypt-and-MAC (never the -etm variants) for CTR.
+ * cipher and MAC modes offered are not open to the Terrapin prefix truncation either way: AEAD
+ * (ChaCha20-Poly1305, GCM), and encrypt-and-MAC (never the -etm variants) for CTR.
  *
  * <p>One thread drives a connection: {@link #send} and {@link #receive} are not synchronised.
  * A re-key started by either side runs inside those calls.
@@ -61,6 +62,7 @@ public final class SshTransport {
     static final String KEX_STRICT_SERVER = "kex-strict-s-v00@openssh.com";
     static final String EXT_INFO_CLIENT = "ext-info-c";
 
+    static final String CHACHA20_POLY1305 = "chacha20-poly1305@openssh.com";
     static final String AES128_CTR = "aes128-ctr";
     static final String AES256_CTR = "aes256-ctr";
     static final String AES128_GCM = "aes128-gcm@openssh.com";
@@ -86,6 +88,7 @@ public final class SshTransport {
         HmacSha256 mac;
         AesGcm gcm;
         byte[] gcmIv;
+        ChaCha20Poly1305 chacha;
         long seq;
         long bytes;
 
@@ -301,7 +304,7 @@ public final class SshTransport {
     }
 
     private static final String[] KEX_ALGS = { KEX_CURVE25519, KEX_CURVE25519_LIBSSH, KEX_ECDH_P256, KEX_DH14_SHA256 };
-    private static final String[] CIPHERS = { AES128_CTR, AES128_GCM, AES256_CTR, AES256_GCM };
+    private static final String[] CIPHERS = { CHACHA20_POLY1305, AES128_CTR, AES128_GCM, AES256_CTR, AES256_GCM };
     private static final String[] MACS = { HMAC_SHA2_256 };
     private static final String[] NONE = { "none" };
 
@@ -358,8 +361,8 @@ public final class SshTransport {
         hostKeyAlg = choose("host key type", hostAlgs, sHostKey);
         cipherOut = choose("cipher", CIPHERS, sCipherOut);
         cipherIn = choose("cipher", CIPHERS, sCipherIn);
-        if (!isGcm(cipherOut)) choose("MAC", MACS, sMacOut);
-        if (!isGcm(cipherIn)) choose("MAC", MACS, sMacIn);
+        if (!isAead(cipherOut)) choose("MAC", MACS, sMacOut);
+        if (!isAead(cipherIn)) choose("MAC", MACS, sMacIn);
         choose("compression method", NONE, sCompOut);
         choose("compression method", NONE, sCompIn);
         if (firstFollows && (sKex.length == 0 || !sKex[0].equals(kexAlg)
@@ -455,22 +458,30 @@ public final class SshTransport {
         }
     }
 
-    private static boolean isGcm(String cipher) {
-        return AES128_GCM.equals(cipher) || AES256_GCM.equals(cipher);
+    private static boolean isAead(String cipher) {
+        return CHACHA20_POLY1305.equals(cipher) || AES128_GCM.equals(cipher) || AES256_GCM.equals(cipher);
     }
 
     private void setKeys(Direction d, String cipher, byte[] k, byte[] h, char ivLetter, char keyLetter, char macLetter)
             throws IOException {
         int keyLen = AES256_CTR.equals(cipher) || AES256_GCM.equals(cipher) ? 32 : 16;
         try {
-            if (isGcm(cipher)) {
+            if (CHACHA20_POLY1305.equals(cipher)) {
+                d.chacha = new ChaCha20Poly1305(derive(k, h, keyLetter, ChaCha20Poly1305.KEY_LEN));
+                d.gcm = null;
+                d.gcmIv = null;
+                d.ctr = null;
+                d.mac = null;
+            } else if (isAead(cipher)) {
                 d.gcm = new AesGcm(derive(k, h, keyLetter, keyLen));
                 d.gcmIv = derive(k, h, ivLetter, 12);
+                d.chacha = null;
                 d.ctr = null;
                 d.mac = null;
             } else {
                 d.ctr = new AesCtr(derive(k, h, keyLetter, keyLen), derive(k, h, ivLetter, 16));
                 d.mac = new HmacSha256(derive(k, h, macLetter, 32));
+                d.chacha = null;
                 d.gcm = null;
                 d.gcmIv = null;
             }
@@ -562,7 +573,7 @@ public final class SshTransport {
         Direction d = send;
         int block = d.block();
         int body = 1 + payload.length;
-        int padded = d.gcm != null ? body : body + 4;
+        int padded = (d.gcm != null || d.chacha != null) ? body : body + 4;
         int pad = block - padded % block;
         if (pad < 4) pad += block;
         int packetLen = body + pad;
@@ -573,7 +584,9 @@ public final class SshTransport {
         byte[] padding = TlsRandom.bytes(pad);
         System.arraycopy(padding, 0, p, 5 + payload.length, pad);
         try {
-            if (d.gcm != null) {
+            if (d.chacha != null) {
+                out.write(d.chacha.encrypt(d.seq, p));
+            } else if (d.gcm != null) {
                 byte[] aad = { p[0], p[1], p[2], p[3] };
                 byte[] ct = d.gcm.encrypt(d.gcmIv, p, 4, packetLen, aad);
                 nextNonce(d.gcmIv);
@@ -606,7 +619,21 @@ public final class SshTransport {
         Direction d = recv;
         byte[] p; // padding length, payload, padding
         try {
-            if (d.gcm != null) {
+            if (d.chacha != null) {
+                byte[] encLen = new byte[4];
+                readFully(encLen, 0, 4);
+                long len = d.chacha.decryptLength(d.seq, encLen);
+                if (len < 8 || len > MAX_PACKET || len % 8 != 0) throw new SshException("corrupt SSH packet (length)");
+                byte[] encPayload = new byte[(int) len];
+                byte[] tag = new byte[ChaCha20Poly1305.TAG_LEN];
+                readFully(encPayload, 0, encPayload.length);
+                readFully(tag, 0, tag.length);
+                try {
+                    p = d.chacha.decryptPayload(d.seq, encLen, encPayload, tag);
+                } catch (SecurityException e) {
+                    throw new SshException("corrupt SSH packet (authentication failed)");
+                }
+            } else if (d.gcm != null) {
                 byte[] lenBytes = new byte[4];
                 readFully(lenBytes, 0, 4);
                 long len = getU32(lenBytes, 0);

@@ -60,6 +60,11 @@ public final class SettingsBundle {
      * {@code KnownHosts} exports and imports). Host keys are public; private keys never travel.
      */
     public String knownHosts = "";
+    /**
+     * Accepted TLS certificate pins, one "scheme://host:port sha256" line each (the form
+     * {@code TlsPins} exports and imports). Included only when the user opts in.
+     */
+    public String tlsPins = "";
     /** One sentence per line that was skipped while reading; empty when all was understood. */
     public final List<String> complaints = new ArrayList<String>();
 
@@ -112,6 +117,14 @@ public final class SettingsBundle {
             text(out, "type", f[1]);
             text(out, "key", f[2]);
             if (f.length > 3) out.append("seen = ").append(number(f[3], 0)).append('\n');
+        }
+        n = 0;
+        for (String line : tlsPins.split("\n")) {
+            String[] f = line.trim().split(" ");
+            if (f.length != 2 || f[1].length() != 95) continue;
+            out.append("\n[cert-").append(++n).append("]\n");
+            text(out, "server", TlsPins.normalizeKey(f[0]));
+            text(out, "sha256", f[1]);
         }
         return out.toString();
     }
@@ -177,6 +190,8 @@ public final class SettingsBundle {
                     recordKind = "signer";
                 } else if (section.startsWith("host")) {
                     recordKind = "host";
+                } else if (section.startsWith("cert")) {
+                    recordKind = "cert";
                 } else {
                     recordKind = null;
                 }
@@ -219,7 +234,8 @@ public final class SettingsBundle {
             }
         }
         b.finishRecord(recordKind, record);
-        if (!sawAnything || (!text.startsWith("# reteget") && b.presets.isEmpty() && b.signers.isEmpty() && b.knownHosts.length() == 0
+        if (!sawAnything || (!text.startsWith("# reteget") && b.presets.isEmpty() && b.signers.isEmpty()
+                && b.knownHosts.length() == 0 && b.tlsPins.length() == 0
                 && b.builtInTls == null && b.autoUpgrade == null)) {
             throw new IllegalArgumentException("not a ReteGet settings file");
         }
@@ -250,6 +266,14 @@ public final class SettingsBundle {
                 return;
             }
             knownHosts += host + " " + type + " " + key + " " + number(r.get("seen"), 0) + "\n";
+        } else if ("cert".equals(kind)) {
+            String server = TlsPins.normalizeKey(orEmpty(r.get("server")));
+            String fp = orEmpty(r.get("sha256")).trim();
+            if (server.length() == 0 || server.indexOf(' ') >= 0 || fp.length() != 95) {
+                complaints.add("a cert without valid server or sha256 was skipped");
+                return;
+            }
+            tlsPins += server + " " + fp + "\n";
         } else {
             String pkg = r.get("package");
             String fp = r.get("sha256");
@@ -265,6 +289,7 @@ public final class SettingsBundle {
         String[] keys = "preset".equals(kind)
                 ? new String[] { "name", "url", "index", "key", "file", "size", "version", "time", "sha256", "signer", "author" }
                 : "host".equals(kind) ? new String[] { "host", "type", "key", "seen" }
+                : "cert".equals(kind) ? new String[] { "server", "sha256" }
                 : new String[] { "package", "sha256", "author" };
         for (String k : keys) {
             if (k.equals(key)) return true;

@@ -293,13 +293,15 @@ public class DownloadEngine {
 
     /** The trust manager for FTPS certificate checks; tests replace it. */
     static volatile javax.net.ssl.X509TrustManager ftpsTrustManagerForTest;
+    /** The trust manager for HTTPS certificate checks; tests replace it. */
+    static volatile javax.net.ssl.X509TrustManager httpsTrustManagerForTest;
 
     /** One FTP session: log in, compare the file with what the partial file came from, fetch the rest. */
     private void ftpAttempt(String scheme, String host, int port, String user, String password, String path,
                             boolean secretInClear) throws IOException {
         checkCancelled();
         boolean tls = !FtpClient.FTP.equals(scheme);
-        String hostPort = TlsPins.hostPort(host, port);
+        String hostPort = TlsPins.key(scheme, host, port);
         org.reteget.core.tls.CertificatePolicy policy = null;
         if (tls) {
             X509TrustManager tm = ftpsTrustManagerForTest != null ? ftpsTrustManagerForTest : TlsHelper.getTrustManager(false);
@@ -388,7 +390,12 @@ public class DownloadEngine {
         URL start = HttpAuth.withoutUserInfo(entered);
         credentialOrigin = HttpAuth.origin(start);
         boolean https = start.getProtocol().equalsIgnoreCase("https");
-        boolean useOwn = ownSocket || (forcePureTls && https);
+        boolean pinned = false;
+        if (https && !insecure) {
+            int startPort = start.getPort() >= 0 ? start.getPort() : start.getDefaultPort();
+            pinned = TlsPins.get().get(TlsPins.key("https", start.getHost(), startPort)) != null;
+        }
+        boolean useOwn = ownSocket || (forcePureTls && https) || pinned;
 
         int resumes = 0;
         while (true) {
@@ -400,9 +407,9 @@ public class DownloadEngine {
                     try {
                         downloadSystem(start, insecure);
                     } catch (IOException e) {
-                        if (cancelled || !https || !isSslError(e)) throw e;
-                        // System SSL failed (e.g. SSLv3 protocol alert on Galaxy Note 2): use the
-                        // in-tree TLS engine (1.3, then 1.2), and keep using it for resumes.
+                        if (cancelled || !isSslError(e)) throw e;
+                        // System SSL failed (e.g. self-signed HTTPS or legacy OpenSSL alert): use the
+                        // in-tree TLS engine (1.3, then 1.2) with pinning, and keep using it for resumes.
                         useOwn = true;
                         downloadOwnSocket(start, insecure);
                     }
@@ -516,6 +523,12 @@ public class DownloadEngine {
         String authorization = null;
         while (true) {
             checkCancelled();
+            if ("https".equalsIgnoreCase(url.getProtocol()) && !insecure) {
+                int port = url.getPort() >= 0 ? url.getPort() : url.getDefaultPort();
+                if (TlsPins.get().get(TlsPins.key("https", url.getHost(), port)) != null) {
+                    throw new javax.net.ssl.SSLException("pinned certificate");
+                }
+            }
             long offset = rangeOffset();
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             activeConnection = conn;
@@ -541,7 +554,7 @@ public class DownloadEngine {
                     continue;
                 }
                 if (code == 401) {
-                    authorization = authorize(url, headerValues(conn, "WWW-Authenticate"), authorization);
+                    authorization = authorize(url, "GET", headerValues(conn, "WWW-Authenticate"), authorization);
                     continue;
                 }
 
@@ -586,6 +599,20 @@ public class DownloadEngine {
         }
     }
 
+    private TlsConnection connectHttps(String host, int port, boolean insecure) throws IOException {
+        if (insecure) {
+            return TlsClient.connect(host, port, READ_TIMEOUT_MS, org.reteget.core.tls.CertificatePolicy.insecure());
+        }
+        String pinKey = TlsPins.key("https", host, port);
+        X509TrustManager tm = httpsTrustManagerForTest != null ? httpsTrustManagerForTest : TlsHelper.getTrustManager(false);
+        org.reteget.core.tls.CertificatePolicy policy = TlsPins.get().policyFor(pinKey, tm);
+        try {
+            return TlsClient.connect(host, port, READ_TIMEOUT_MS, policy);
+        } catch (IOException e) {
+            throw TlsPins.get().question(pinKey, e);
+        }
+    }
+
     /** One attempt with the engine's own socket code: the in-tree TLS for https, a plain socket for http. */
     private void downloadOwnSocket(URL start, boolean insecure) throws IOException {
         URL url = start;
@@ -603,8 +630,7 @@ public class DownloadEngine {
                 InputStream sockIn;
                 OutputStream sockOut;
                 if (isHttps) {
-                    X509TrustManager tm = TlsHelper.getTrustManager(insecure);
-                    tls = TlsClient.connect(host, port, READ_TIMEOUT_MS, insecure ? null : tm);
+                    tls = connectHttps(host, port, insecure);
                     activeTlsConnection = tls;
                     lastTlsSummary = tls.getSummary();
                     sockIn = tls.getInputStream();
@@ -672,7 +698,7 @@ public class DownloadEngine {
                     continue;
                 }
                 if (code == 401) {
-                    authorization = authorize(url, challenges, authorization);
+                    authorization = authorize(url, "GET", challenges, authorization);
                     continue;
                 }
 
@@ -729,6 +755,12 @@ public class DownloadEngine {
 
     /** Largest listing read (FTP data, HTTP body). */
     static final int MAX_LISTING_BYTES = 4 * 1024 * 1024;
+    private volatile List<String> lastUnparsedLines = java.util.Collections.emptyList();
+
+    /** Lines from the most recent FTP LIST response that could not be parsed. */
+    public List<String> getLastUnparsedLines() {
+        return lastUnparsedLines;
+    }
 
     /**
      * The entries of the folder at {@code folderUrl} (a trailing '/' is added when missing):
@@ -740,6 +772,7 @@ public class DownloadEngine {
     public List<RemoteEntry> list(String folderUrl, boolean insecure, String sshKey) throws IOException {
         credentials = null;
         cleartextNoticeSent = true; // no notices for a listing
+        lastUnparsedLines = java.util.Collections.emptyList();
         String url = Listings.asFolder(folderUrl.trim());
         String lower = url.toLowerCase(Locale.US);
         try {
@@ -809,7 +842,7 @@ public class DownloadEngine {
         String password = c == null ? "anonymous@reteget.org" : c.password;
         String path = HttpAuth.percentDecode(uri.getRawPath() == null || uri.getRawPath().length() == 0 ? "/" : uri.getRawPath());
         boolean tls = !FtpClient.FTP.equals(scheme);
-        String hostPort = TlsPins.hostPort(host, port);
+        String hostPort = TlsPins.key(scheme, host, port);
         org.reteget.core.tls.CertificatePolicy policy = null;
         if (tls) {
             X509TrustManager tm = ftpsTrustManagerForTest != null ? ftpsTrustManagerForTest : TlsHelper.getTrustManager(false);
@@ -827,7 +860,11 @@ public class DownloadEngine {
             lastTlsSummary = ftp.summary();
             FtpClient.Listing l = ftp.list(path, MAX_LISTING_BYTES);
             ftp.close();
-            return l.mlsd ? Listings.parseMlsd(l.text, url) : Listings.parseList(l.text, url, System.currentTimeMillis());
+            if (l.mlsd) return Listings.parseMlsd(l.text, url);
+            List<String> unparsed = new ArrayList<String>();
+            List<RemoteEntry> out = Listings.parseList(l.text, url, System.currentTimeMillis(), unparsed);
+            lastUnparsedLines = java.util.Collections.unmodifiableList(unparsed);
+            return out;
         } finally {
             ftp.abort();
             activeFtp = null;
@@ -895,8 +932,7 @@ public class DownloadEngine {
                 InputStream sockIn;
                 OutputStream sockOut;
                 if (isHttps) {
-                    X509TrustManager tm = TlsHelper.getTrustManager(insecure);
-                    tls = TlsClient.connect(host, port, READ_TIMEOUT_MS, insecure ? null : tm);
+                    tls = connectHttps(host, port, insecure);
                     activeTlsConnection = tls;
                     lastTlsSummary = tls.getSummary();
                     sockIn = tls.getInputStream();
@@ -966,7 +1002,7 @@ public class DownloadEngine {
                     continue;
                 }
                 if (code == 401) {
-                    authorization = authorize(url, challenges, authorization);
+                    authorization = authorize(url, method, challenges, authorization);
                     continue;
                 }
                 Fetched f = new Fetched();
@@ -1076,20 +1112,33 @@ public class DownloadEngine {
         return next;
     }
 
-    /** The Authorization value answering a 401 for {@code url}, or an IOException saying why not. */
-    private String authorize(URL url, List<String> challenges, String previous) throws IOException {
-        if (previous != null) {
-            throw new IOException("Authentication failed (HTTP 401): check the user name and password");
+    /** The Authorization value answering a 401 for {@code url}, or an IOException / HttpAuthQuestion. */
+    private String authorize(URL url, String method, List<String> challenges, String previous) throws IOException {
+        if (!HttpAuth.hasSupportedChallenge(challenges)) {
+            throw new IOException("HTTP 401: unsupported authentication (" + schemesOf(challenges) + ")");
         }
-        if (credentials == null) {
-            throw new IOException("HTTP 401: the server needs a user name and password; "
-                    + "put them in the URL, as in http://user:password@host/path");
+        String origin = HttpAuth.origin(url);
+        HttpAuth.Credentials activeCreds;
+        if (credentials != null) {
+            if (previous != null) {
+                throw new IOException("Authentication failed (HTTP 401): check the user name and password");
+            }
+            if (!origin.equals(credentialOrigin)) {
+                throw new IOException("HTTP 401 from " + url.getHost()
+                        + ": the user name and password are only sent to the address they were given for");
+            }
+            activeCreds = credentials;
+        } else {
+            if (previous != null) {
+                HttpAuth.removeSessionCredentials(origin);
+                throw new HttpAuthQuestion(origin, HttpAuth.realmOf(challenges), HttpAuth.isBasicOnly(challenges), true);
+            }
+            activeCreds = HttpAuth.getSessionCredentials(origin);
+            if (activeCreds == null) {
+                throw new HttpAuthQuestion(origin, HttpAuth.realmOf(challenges), HttpAuth.isBasicOnly(challenges), false);
+            }
         }
-        if (!HttpAuth.origin(url).equals(credentialOrigin)) {
-            throw new IOException("HTTP 401 from " + url.getHost()
-                    + ": the user name and password are only sent to the address they were given for");
-        }
-        HttpAuth.Answer answer = HttpAuth.answer(challenges, credentials, HttpAuth.requestTarget(url));
+        HttpAuth.Answer answer = HttpAuth.answer(challenges, activeCreds, method, HttpAuth.requestTarget(url));
         if (answer == null) {
             throw new IOException("HTTP 401: unsupported authentication (" + schemesOf(challenges) + ")");
         }

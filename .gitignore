@@ -26,9 +26,10 @@
 !/scripts/emulator.sh
 !/scripts/verify-kitkat.sh
 
-# The screenshots the README embeds, and the F-Droid build recipe with its instructions.
+# The vector icon and screenshots the README embeds, and the F-Droid build recipe with its instructions.
 !/docs/
 /docs/*
+!/docs/assets/
 !/docs/screenshots/
 !/docs/fdroid/
 

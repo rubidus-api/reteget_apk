@@ -3,8 +3,10 @@ package org.reteget.core;
 import java.io.IOException;
 
 /**
- * An FTPS server's certificate that the user has to decide about: it does not validate and the
- * server is new, or it differs from the certificate recorded for the server.
+ * An FTPS or HTTPS server's certificate that the user has to decide about: it does not validate
+ * and the server is new, or it differs from the certificate recorded for the server.
+ * {@link #hostPort} holds the scheme-qualified pin key (e.g. {@code https://host:port} or
+ * {@code ftps://host:port}).
  */
 public final class TlsCertQuestion extends IOException implements UserQuestion {
 

@@ -418,6 +418,16 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
+            <TextView
+                android:layout_width="fill_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/lbl_presets_title"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="#333333"
+                android:layout_marginBottom="4dp" />
+
+            <!-- All settings (presets, options, signing keys, optional TLS pins), SSH keys, and trusted servers. -->
             <LinearLayout
                 android:layout_width="fill_parent"
                 android:layout_height="wrap_content"
@@ -425,16 +435,6 @@
                 android:gravity="center_vertical"
                 android:layout_marginBottom="4dp">
 
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/lbl_presets_title"
-                    android:textSize="15sp"
-                    android:textStyle="bold"
-                    android:textColor="#333333" />
-
-                <!-- All settings (presets, options, signing keys) to and from a file. -->
                 <Button
                     android:id="@+id/btn_settings_import"
                     android:layout_width="wrap_content"
@@ -454,6 +454,13 @@
                     android:layout_height="wrap_content"
                     android:layout_marginLeft="4dp"
                     android:text="@string/ssh_keys_button" />
+
+                <Button
+                    android:id="@+id/btn_trusted_servers"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="4dp"
+                    android:text="@string/trusted_servers_button" />
             </LinearLayout>
 
             <TextView

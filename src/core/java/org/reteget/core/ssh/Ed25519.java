@@ -236,8 +236,12 @@ public final class Ed25519 {
         scalarMult(p, q, s);
     }
 
-    /** Decodes a public key into r as the negated point; false when it is not on the curve. */
+    /**
+     * Decodes a public key into r as the negated point; false when y is non-canonical, the point
+     * is not on the curve, or x == 0 with a negative sign bit (RFC 8032 section 5.1.3).
+     */
     private static boolean unpackNeg(long[][] r, byte[] p) {
+        if (!isCanonicalY(p)) return false;
         long[] t = new long[16], chk = new long[16], num = new long[16], den = new long[16];
         long[] den2 = new long[16], den4 = new long[16], den6 = new long[16];
         set(r[2], GF1);
@@ -267,9 +271,24 @@ public final class Ed25519 {
         mul(chk, chk, den);
         if (neq(chk, num)) return false;
 
-        if (parity(r[0]) == ((p[31] & 0xff) >>> 7)) sub(r[0], GF0, r[0]);
+        int sign = (p[31] & 0xff) >>> 7;
+        byte[] xBytes = pack25519(r[0]);
+        int xZero = 0;
+        for (int i = 0; i < 32; i++) xZero |= xBytes[i] & 0xff;
+        if (xZero == 0 && sign == 1) return false;
+
+        if ((xBytes[0] & 1) == sign) sub(r[0], GF0, r[0]);
         mul(r[3], r[0], r[1]);
         return true;
+    }
+
+    /** True when the 255-bit little-endian y-coordinate in {@code p} is strictly below 2^255 - 19. */
+    private static boolean isCanonicalY(byte[] p) {
+        if ((p[31] & 0x7f) < 0x7f) return true;
+        for (int i = 30; i >= 1; i--) {
+            if ((p[i] & 0xff) < 0xff) return true;
+        }
+        return (p[0] & 0xff) < 0xed;
     }
 
     /** True when 8 * q is the neutral element. */
