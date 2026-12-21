@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17 Settings export and import — ReteGet User Manual</title><link rel="alternate" hreflang="ko" href="../../ko/manual/reference-settings.html"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='reteget-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">ReteGet User Manual</a></strong><span class="cur"> › ch. 17</span></span><span class="bar-nav"><a class="nb prev" href="reference-storage.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="reference-build.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="here-head"><strong>In this chapter</strong></div><div class="here-body"><a class="lv3" href="#export"><span class="tf-no">17.1</span>Export</a><a class="lv3" href="#import"><span class="tf-no">17.2</span>Import</a><a class="lv3" href="#the-file-format"><span class="tf-no">17.3</span>The file format</a></div></div>
+<main id="content"><div class="wrap">
+<h2>17 Settings export and import</h2><h3 id="export">17.1 Export<a class="plink" href="#export" aria-label="Link to this section" title="Link to this section">#</a></h3><p><strong>Export</strong> writes all settings to <code>reteget-settings-&lt;date>.ini</code> in the Download folder, and can copy the same text to the clipboard. The file holds:</p><ul><li>the presets,</li><li>the options,</li><li>the signing keys seen for each app,</li><li>optionally, the trusted server TLS certificate fingerprints (<code>[cert-N]</code>).</li></ul><p>Passwords and SSH private keys are left out.</p><h3 id="import">17.2 Import<a class="plink" href="#import" aria-label="Link to this section" title="Link to this section">#</a></h3><p><strong>Import</strong> reads such a file or the clipboard, shows what will change, and merges it:</p><ul><li>presets match by address;</li><li>presets that exist only on this phone stay;</li><li>a signing key or TLS certificate fingerprint already recorded on this phone is never replaced.</li></ul><h3 id="the-file-format">17.3 The file format<a class="plink" href="#the-file-format" aria-label="Link to this section" title="Link to this section">#</a></h3><p>The file is plain text in the subset of INI and TOML that both read the same way, the rete family's settings format, so it can be read and edited by hand.</p><p>Export and import are also how settings move from an app id before 0.3.4 to the current one (see <a href="start-install.html">Install ReteGet</a>).</p>
+<div class="nav"><a href="reference-storage.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="reference-build.html">Next →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/reference-settings.html", "ver": "v0.7.0", "toc_full": "toc.html", "pdf": "https://rubidus-api.github.io/reteget_apk/manual/reteget-manual-en.pdf", "repo": "https://github.com/rubidus-api/reteget_apk", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "reteget on GitHub", "t_home": "rubidus-api.github.io - every published project", "t_repos": "github.com/rubidus-api - every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

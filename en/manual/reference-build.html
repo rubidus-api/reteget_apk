@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>18 Building from source — ReteGet User Manual</title><link rel="alternate" hreflang="ko" href="../../ko/manual/reference-build.html"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='reteget-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">ReteGet User Manual</a></strong><span class="cur"> › ch. 18</span></span><span class="bar-nav"><a class="nb prev" href="reference-settings.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="reference-name.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden></div>
+<main id="content"><div class="wrap">
+<h2>18 Building from source</h2><p>ReteGet is built with the Android SDK command-line tools only (<code>aapt2</code>, <code>javac</code>, <code>d8</code>, <code>zipalign</code>, <code>apksigner</code>); there is no Gradle.</p><pre><code data-lang="sh"><strong>scripts/build.sh              </strong><em><span class="tok-c">#</span></em><em><span class="tok-c"> dist/reteget-&lt;version>-debug.apk, signed with a local dev key</span></em>
+<strong>scripts/build.sh</strong><strong><span class="tok-x"> --</span></strong><strong>release    </strong><em><span class="tok-c">#</span></em><em><span class="tok-c"> dist/reteget-&lt;version>.apk, requires RETEGET_KEYSTORE</span></em>
+<strong>scripts/build.sh</strong><strong><span class="tok-x"> --</span></strong><strong>unsigned   </strong><em><span class="tok-c">#</span></em><em><span class="tok-c"> dist/reteget-&lt;version>-unsigned.apk, for F-Droid to sign</span></em>
+<strong>scripts/test.sh               </strong><em><span class="tok-c">#</span></em><em><span class="tok-c"> unit tests with a standalone Java runner</span></em></code></pre><p>The APK is signed with v1 (JAR signing) plus the v2 and v3 schemes, so Android 2.3 to 4.4 accept the v1 signature and modern Android accepts v2/v3.</p><p>Builds are reproducible (<code>TZ=UTC</code>, fixed zip timestamps): F-Droid builds the tagged source itself, and when its APK matches the published one byte for byte, it ships the published APK with the project's signature. The recipe and its notes are in the repository under <code>docs/fdroid/</code>.</p><p>The code is plain Java against the Android framework, a single dex, with no third-party libraries. The source is at <a href="https://github.com/rubidus-api/reteget_apk">github.com/rubidus-api/reteget_apk</a>, under the MIT License.</p>
+<div class="nav"><a href="reference-settings.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="reference-name.html">Next →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/reference-build.html", "ver": "v0.7.0", "toc_full": "toc.html", "pdf": "https://rubidus-api.github.io/reteget_apk/manual/reteget-manual-en.pdf", "repo": "https://github.com/rubidus-api/reteget_apk", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "reteget on GitHub", "t_home": "rubidus-api.github.io - every published project", "t_repos": "github.com/rubidus-api - every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

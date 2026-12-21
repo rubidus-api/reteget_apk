@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4 The download queue — ReteGet User Manual</title><link rel="alternate" hreflang="ko" href="../../ko/manual/download-queue.html"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='reteget-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">ReteGet User Manual</a></strong><span class="cur"> › ch. 4</span></span><span class="bar-nav"><a class="nb prev" href="start-first-download.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="download-templates.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="here-head"><strong>In this chapter</strong></div><div class="here-body"><a class="lv3" href="#what-an-entry-shows"><span class="tf-no">4.1</span>What an entry shows</a><a class="lv3" href="#while-it-downloads"><span class="tf-no">4.2</span>While it downloads</a><a class="lv3" href="#after-the-app-is-closed"><span class="tf-no">4.3</span>After the app is closed</a><a class="lv3" href="#notes-an-entry-may-carry"><span class="tf-no">4.4</span>Notes an entry may carry</a></div></div>
+<main id="content"><div class="wrap">
+<h2>4 The download queue</h2><p>Every download goes into the queue at the top of the screen. ReteGet takes one file at a time, so an old phone is not overloaded.</p><figure class="fig"><img src="img/screenshot_queue-0.3.1.png" alt="The download queue on Android 2.3" loading="lazy"><p class="float-caption">Figure 4.1 — The download queue on Android 2.3</p></figure><h3 id="what-an-entry-shows">4.1 What an entry shows<a class="plink" href="#what-an-entry-shows" aria-label="Link to this section" title="Link to this section">#</a></h3><p>Each entry shows the file name, its state and its address. While it downloads, the progress bar is underneath.</p><ul><li>A <strong>failed</strong> download says why. <strong>Retry</strong> tries again (and continues where it stopped, see <a href="download-resume.html">Broken downloads resume</a>); <strong>Del</strong> deletes the entry.</li><li>A <strong>finished</strong> download can be installed, if it is an APK, with the same checksum and signing-key warnings as right after the download. Deleting its record leaves the file where it is.</li><li><strong>Select all</strong> and <strong>Delete selected</strong>, under the title, remove several entries at once.</li></ul><h3 id="while-it-downloads">4.2 While it downloads<a class="plink" href="#while-it-downloads" aria-label="Link to this section" title="Link to this section">#</a></h3><p>As long as ReteGet is on screen and something is downloading or waiting in the queue, the screen does not turn off by itself. Turning it off with the power button, or switching to another app, does not stop the download at once, but Android may then interrupt it.</p><h3 id="after-the-app-is-closed">4.3 After the app is closed<a class="plink" href="#after-the-app-is-closed" aria-label="Link to this section" title="Link to this section">#</a></h3><p>The list survives closing the app. An entry that was interrupted that way comes back as failed, so it can be retried.</p><h3 id="notes-an-entry-may-carry">4.4 Notes an entry may carry<a class="plink" href="#notes-an-entry-may-carry" aria-label="Link to this section" title="Link to this section">#</a></h3><p>An entry says so when something on the way was less safe than it looks: a password sent unencrypted over plain <code>ftp://</code> or with Basic over <code>http://</code> (see <a href="servers-passwords.html">Password-protected servers</a>), or an <code>https://</code> download that a server tried to redirect to plain <code>http://</code> (see <a href="reference-tls.html">Secure connections</a>).</p>
+<div class="nav"><a href="start-first-download.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="download-templates.html">Next →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/download-queue.html", "ver": "v0.7.0", "toc_full": "toc.html", "pdf": "https://rubidus-api.github.io/reteget_apk/manual/reteget-manual-en.pdf", "repo": "https://github.com/rubidus-api/reteget_apk", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "reteget on GitHub", "t_home": "rubidus-api.github.io - every published project", "t_repos": "github.com/rubidus-api - every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

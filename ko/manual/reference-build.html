@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>18 소스에서 빌드하기 — ReteGet 사용 설명서</title><link rel="alternate" hreflang="en" href="../../en/manual/reference-build.html"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='reteget-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">본문으로 건너뛰기</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="메뉴" title="메뉴">☰</button><a class="back" href="index.html" title="뒤로">← <span class="lbl">뒤로</span></a><span class="place"><strong><a href="index.html">ReteGet 사용 설명서</a></strong><span class="cur"> › 18장</span></span><span class="bar-nav"><a class="nb prev" href="reference-settings.html">‹ <span class="lbl">이전</span></a><a class="nb toc" href="index.html"><span class="lbl">목차</span></a><a class="nb next" href="reference-name.html"><span class="lbl">다음</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden></div>
+<main id="content"><div class="wrap">
+<h2>18 소스에서 빌드하기</h2><p>ReteGet은 안드로이드 SDK 커맨드라인 도구(<code>aapt2</code>, <code>javac</code>, <code>d8</code>, <code>zipalign</code>, <code>apksigner</code>)만으로 빌드합니다. Gradle은 쓰지 않습니다.</p><pre><code data-lang="sh"><strong>scripts/build.sh              </strong><em><span class="tok-c">#</span></em><em><span class="tok-c"> dist/reteget-&lt;버전>-debug.apk, 로컬 개발 키로 서명</span></em>
+<strong>scripts/build.sh</strong><strong><span class="tok-x"> --</span></strong><strong>release    </strong><em><span class="tok-c">#</span></em><em><span class="tok-c"> dist/reteget-&lt;버전>.apk, RETEGET_KEYSTORE 필요</span></em>
+<strong>scripts/build.sh</strong><strong><span class="tok-x"> --</span></strong><strong>unsigned   </strong><em><span class="tok-c">#</span></em><em><span class="tok-c"> dist/reteget-&lt;버전>-unsigned.apk, F-Droid가 서명하도록</span></em>
+<strong>scripts/test.sh               </strong><em><span class="tok-c">#</span></em><em><span class="tok-c"> 독립형 Java 러너로 단위 테스트 실행</span></em></code></pre><p>APK는 v1(JAR 서명)과 v2·v3 스키마로 함께 서명되어, 안드로이드 2.3~4.4는 v1 서명을, 최신 안드로이드는 v2/v3를 받아들입니다.</p><p>빌드는 재현 가능합니다(<code>TZ=UTC</code>, 고정된 zip 시각). F-Droid는 태그된 소스를 직접 빌드하고, 그 APK가 공개된 것과 바이트 단위로 같으면 프로젝트의 서명이 붙은 공개 APK를 그대로 배포합니다. 레시피와 설명은 저장소의 <code>docs/fdroid/</code>에 있습니다.</p><p>코드는 안드로이드 프레임워크 위의 순수 Java, 단일 dex이며 외부 라이브러리가 없습니다. 소스는 <a href="https://github.com/rubidus-api/reteget_apk">github.com/rubidus-api/reteget_apk</a>에 MIT 라이선스로 있습니다.</p>
+<div class="nav"><a href="reference-settings.html">← 이전</a><span class="sp"></span><a href="index.html">목차로</a><span class="sp"></span><a href="reference-name.html">다음 →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "ko", "other": "../../en/manual/reference-build.html", "ver": "v0.7.0", "toc_full": "toc.html", "pdf": "https://rubidus-api.github.io/reteget_apk/manual/reteget-manual-ko.pdf", "repo": "https://github.com/rubidus-api/reteget_apk", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "reteget 의 GitHub 저장소", "t_home": "rubidus-api.github.io - 공개된 모든 프로젝트", "t_repos": "github.com/rubidus-api - 모든 저장소", "links": [], "colors": true, "search_none": "찾은 것이 없다"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>

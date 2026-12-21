@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7 Latest from an index page — ReteGet User Manual</title><link rel="alternate" hreflang="ko" href="../../ko/manual/download-latest.html"><link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml"><style>@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-italic.woff2") format("woff2");
+  font-weight:400; font-style:italic; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Serif"; src:url("../../fonts/serif-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap;
+  unicode-range:U+0000-024F,U+2000-206F,U+20A0-20BF,U+2100-21FF,U+2190-2BFF; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Sans"; src:url("../../fonts/sans-kr-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono"; src:url("../../fonts/mono-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en.woff2") format("woff2");
+  font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:"Doc Mono En"; src:url("../../fonts/mono-en-bold.woff2") format("woff2");
+  font-weight:700; font-style:normal; font-display:swap; }
+</style><link rel="stylesheet" href="/kit/v1/doc.css" onerror="this.onerror=null;this.href='../../assets/kit/v1/doc.css'">
+<script>(function(){try{var L=localStorage,o='reteget-read';if(o&&o!=='doc-read'&&L.getItem(o)!==null&&L.getItem('doc-read')===null){var v=JSON.parse(L.getItem(o)||'{}');delete v.width;L.setItem('doc-read',JSON.stringify(v));L.removeItem(o);}var s=JSON.parse(L.getItem('doc-read')||'{}');var r=document.documentElement;if(s.theme&&s.theme!=='auto')r.setAttribute('data-theme',s.theme);if(s.fg)r.style.setProperty('--fg',s.fg);if(s.bg)r.style.setProperty('--bg',s.bg);if(s.link)r.style.setProperty('--link',s.link);if(s.width==='fit')r.setAttribute('data-measure','fit');if(s.layout==='desktop'||s.layout==='mobile')r.setAttribute('data-layout',s.layout);if(s.layout==='desktop'){var m=document.querySelector('meta[name=viewport]');if(m)m.setAttribute('content','width=1100');}}catch(e){}})();</script></head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="bar"><button class="menu-btn" id="set-open" type="button" aria-expanded="false" aria-controls="here-panel" aria-label="Menu" title="Menu">☰</button><a class="back" href="index.html" title="Back">← <span class="lbl">Back</span></a><span class="place"><strong><a href="index.html">ReteGet User Manual</a></strong><span class="cur"> › ch. 7</span></span><span class="bar-nav"><a class="nb prev" href="download-presets.html">‹ <span class="lbl">Prev</span></a><a class="nb toc" href="index.html"><span class="lbl">TOC</span></a><a class="nb next" href="download-browse.html"><span class="lbl">Next</span> ›</a></span></div><div id="here-panel" class="here-panel" hidden><div class="here-head"><strong>In this chapter</strong></div><div class="here-body"><a class="lv3" href="#how-latest-chooses"><span class="tf-no">7.1</span>How Latest chooses</a><a class="lv3" href="#github"><span class="tf-no">7.2</span>GitHub</a><a class="lv3" href="#sftp-and-ftp-folders"><span class="tf-no">7.3</span>SFTP and FTP folders</a></div></div>
+<main id="content"><div class="wrap">
+<h2>7 Latest from an index page</h2><p>A preset can name a page to look on besides its own address: a directory listing, a download page, or a JSON list such as GitHub's releases API. <strong>Latest</strong> reads that page and queues the newest file on it that fits the preset.</p><h3 id="how-latest-chooses">7.1 How Latest chooses<a class="plink" href="#how-latest-chooses" aria-label="Link to this section" title="Link to this section">#</a></h3><ol><li>It reads the index page and collects every address on it that fits the preset address.</li><li>In the preset address, <code>{1}</code> stands for a version: digits, letters, dots and underscores, starting with a digit. So <code>app-{1}.apk</code> does not take <code>app-1.0-legacy.apk</code>. <code>*</code> stands for any text within one path segment.</li><li>It sorts what it found the way Windows Explorer sorts names, numbers by their value, so <code>0.3.10</code> comes after <code>0.3.9</code>.</li><li>It queues the last one.</li></ol><p>In that order <code>1.0-beta</code> sorts after <code>1.0</code>, so a pattern that allows such names could take a pre-release.</p><h3 id="github">7.2 GitHub<a class="plink" href="#github" aria-label="Link to this section" title="Link to this section">#</a></h3><p>GitHub's release pages load their download links later, with JavaScript, so ReteGet would find nothing on them. For GitHub use the API address, which lists them:</p><pre><code data-lang>https://api.github.com/repos/&lt;owner>/&lt;repo>/releases</code></pre><p>The built-in rete presets already do. GitHub allows 60 anonymous API requests an hour per address; ReteGet says so when the limit is reached.</p><h3 id="sftp-and-ftp-folders">7.3 SFTP and FTP folders<a class="plink" href="#sftp-and-ftp-folders" aria-label="Link to this section" title="Link to this section">#</a></h3><p>The index page can also be an SFTP or FTP folder: <strong>Latest</strong> then looks at the file names in it.</p>
+<div class="nav"><a href="download-presets.html">← Prev</a><span class="sp"></span><a href="index.html">Contents</a><span class="sp"></span><a href="download-browse.html">Next →</a></div>
+</div></main>
+<script type="application/json" id="doc-data">{"lang": "en", "other": "../../ko/manual/download-latest.html", "ver": "v0.7.0", "toc_full": "toc.html", "pdf": "https://rubidus-api.github.io/reteget_apk/manual/reteget-manual-en.pdf", "repo": "https://github.com/rubidus-api/reteget_apk", "home": "https://rubidus-api.github.io/", "repos": "https://github.com/rubidus-api", "t_repo": "reteget on GitHub", "t_home": "rubidus-api.github.io - every published project", "t_repos": "github.com/rubidus-api - every repository", "links": [], "colors": true, "search_none": "Nothing found"}</script><script src="/kit/v1/doc.js" onerror="var s=document.createElement('script');s.src='../../assets/kit/v1/doc.js';document.body.appendChild(s)"></script></body></html>
